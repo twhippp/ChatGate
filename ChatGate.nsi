@@ -74,6 +74,7 @@ Section "Install" SecMain
     ; Files
     File "dist\${APP_EXE}"
     File "ChatGate.ico"
+    File /r "badges\*.png"
     
     ; AppData folder
     CreateDirectory "$APPDATA\${APP_NAME}"
@@ -107,6 +108,8 @@ Section "Uninstall"
 
     Delete "$INSTDIR\${APP_EXE}"
     Delete "$INSTDIR\ChatGate.ico"
+    Delete "$INSTDIR\badges\*.png"
+    RMDir  "$INSTDIR\badges"
     Delete "$INSTDIR\Uninstall.exe"
     RMDir  "$INSTDIR"
 

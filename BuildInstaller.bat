@@ -27,6 +27,7 @@ python -m PyInstaller %NOUPX% ^
     --icon=ChatGate.ico ^
     --add-data "ChatGate.ico;." ^
     --add-data ".venv\Lib\site-packages\appdirs.py;appdirs" ^
+    --add-data "badges;badges" ^
     --copy-metadata packaging ^
     --collect-all tls_client ^
     --collect-all PyQtWebEngine ^

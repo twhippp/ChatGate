@@ -15,6 +15,7 @@
  - **MPS Throttling**: UI updates for Messages-Per-Second.
  - **Installer Text Update**: Installer message updated in `ChatGate.nsi` to include the provided release text.
  - **Connect/Disconnect Fixes**: Prevents the UI from showing "CONNECTED" after the IRC thread has disconnected; emote-loading status gated on thread activity.
+ - **TTS for long messages**: Users may now have a tts read messages that pass through the gate and are of a certain word length they pick.
 
 ### Platform Support
 - **Kick**: Channel input, verified user filtering (Always/Normal/Never), MPS-based filtering, auto-reconnection

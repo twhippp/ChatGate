@@ -1,33 +1,29 @@
+import base64
 import sys
 import ctypes
 import re
 import requests
-import importlib.util
 import os
 
-# Load project's badges.py explicitly to avoid colliding with the top-level
-# `badges/` assets directory which would make `import badges` pick the
-# directory instead of the helper module.
-import json
-proj_root = os.path.dirname(os.path.abspath(__file__))
-badges_py = os.path.join(proj_root, 'badges.py')
-if os.path.exists(badges_py):
-    try:
-        spec = importlib.util.spec_from_file_location('project_badges', badges_py)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        get_badge_html = getattr(mod, 'get_badge_html')
-    except Exception:
-        get_badge_html = None
-else:
-    get_badge_html = None
+_BADGE_FALLBACK = {
+    "m": "<span style='color:#9146FF;'>🛡</span> ",
+    "v": "<span style='color:#ffcc00;'>💎</span> ",
+    "s": "<span style='color:#FFD700;'>★</span> ",
+}
 
-if get_badge_html is None:
-    def get_badge_html(token, size=14):
-        if token == 'm': return "<span style='color:#9146FF;'>🛡️</span> "
-        if token == 'v': return "<span style='color:#ffcc00;'>💎</span> "
-        if token == 's': return "<span style='color:#FFD700;'>★</span> "
-        return ''
+def _badge_dir():
+    base = getattr(sys, '_MEIPASS', os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(base, 'badges')
+
+def get_badge_html(token, size=14):
+    path = os.path.join(_badge_dir(), f'[{token}].png')
+    try:
+        with open(path, 'rb') as f:
+            data = f.read()
+        b64 = base64.b64encode(data).decode('ascii')
+        return f"<img src='data:image/png;base64,{b64}' width='{size}' height='{size}' style='vertical-align:middle;'> "
+    except Exception:
+        return _BADGE_FALLBACK.get(token, '')
 from PyQt5.QtWidgets import QApplication, QWidget, QVBoxLayout, QLabel, QSizePolicy
 from PyQt5.QtCore import Qt, pyqtSlot, QPoint, QThread, pyqtSignal, QTimer
 from PyQt5.QtWebEngineWidgets import QWebEngineView, QWebEnginePage

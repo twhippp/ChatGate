@@ -15,6 +15,8 @@ import urllib.request
 import threading
 import subprocess
 from packaging import version
+import pyttsx3
+import queue
 
 from PyQt5.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout,
@@ -83,6 +85,68 @@ ACCENT = {
     TAB_TIKTOK:  "#000000",
     TAB_FILTERS: "#9146FF",
 }
+
+# ===================== TTS QUEUE WORKER =====================
+class TTSWorker(QThread):
+    """Worker thread for TTS that processes messages sequentially"""
+    
+    def __init__(self):
+        super().__init__()
+        self.tts_queue = queue.Queue()
+        self.is_running = True
+        self.tts_engine = None
+        self._init_tts()
+        self.daemon = True
+    
+    def _init_tts(self):
+        """Initialize the TTS engine"""
+        try:
+            self.tts_engine = pyttsx3.init()
+            self.tts_engine.setProperty('rate', 150)  # Speed
+            self.tts_engine.setProperty('volume', 1.0)  # Volume
+        except Exception as e:
+            print(f"[TTS] Failed to initialize TTS engine: {e}")
+            self.tts_engine = None
+    
+    def queue_message(self, username, message):
+        """Queue a message to be read"""
+        self.tts_queue.put((username, message))
+    
+    def run(self):
+        """Process TTS queue sequentially"""
+        print("[TTS] Worker thread started")
+        import win32com.client
+        while self.is_running:
+            try:
+                username, message = self.tts_queue.get(timeout=0.1)
+                print(f"[TTS] Got message from queue: {username} said: {message}")
+                
+                if username and message:
+                    tts_text = f"{username} said, {message}"
+                    try:
+                        print(f"[TTS] Speaking: {tts_text}")
+                        speaker = win32com.client.Dispatch("SAPI.SpVoice")
+                        speaker.Rate = 0
+                        speaker.Volume = 100
+                        speaker.Speak(tts_text)
+                        print(f"[TTS] Finished speaking")
+                    except Exception as e:
+                        print(f"[TTS] Error speaking message: {e}")
+                
+                self.tts_queue.task_done()
+            except queue.Empty:
+                continue
+            except Exception as e:
+                print(f"[TTS] Queue processing error: {e}")
+    
+    def stop(self):
+        """Stop the TTS worker gracefully"""
+        self.is_running = False
+        try:
+            self.tts_queue.join()
+        except:
+            pass
+        self.wait(2000)  # Use positional argument, not keyword
 
 # ===================== THEMES =====================
 def _build_theme(bg, widget_bg, border, fg, hover, accent):
@@ -262,6 +326,8 @@ SETTINGS_DEFAULTS = {
     "show_link_previews":  True,
     "min_words": 0,
     "allow_questions": True,
+    "tts_read_messages": False,
+    "tts_min_words": 1,
 }
 
 def migrate_settings(raw):
@@ -461,6 +527,10 @@ class ChatGateMain(QWidget):
         self.kick            = None
         self.tiktok          = None
         self._current_accent = ACCENT[TAB_TWITCH]
+        
+        # TTS Worker setup
+        self.tts_worker = TTSWorker()
+        self.tts_worker.start()
 
         self._irc_reconnect_attempt = 0
         self._irc_reconnect_timer   = QTimer()
@@ -569,6 +639,8 @@ class ChatGateMain(QWidget):
             "show_link_previews": self.show_link_previews_check.isChecked(),
             "min_words":          self.min_words_spin.value() if hasattr(self, 'min_words_spin') else self.settings.get('min_words', 0),
             "allow_questions":    self.allow_questions_check.isChecked() if hasattr(self, 'allow_questions_check') else self.settings.get('allow_questions', True),
+            "tts_read_messages":  self.read_messages_check.isChecked() if hasattr(self, 'read_messages_check') else False,
+            "tts_min_words":      self.read_min_words_spin.value() if hasattr(self, 'read_min_words_spin') else 1,
             **self._get_event_flags(),
         }
         save_settings_to_file(data)
@@ -602,6 +674,14 @@ class ChatGateMain(QWidget):
     def toggle_theme(self):
         self.dark_mode = not self.dark_mode
         self.apply_theme()
+        self.save_settings()
+
+    def _on_tts_toggle(self):
+        self.settings["tts_read_messages"] = self.read_messages_check.isChecked()
+        self.save_settings()
+
+    def _on_tts_min_words_changed(self, value):
+        self.settings["tts_min_words"] = value
         self.save_settings()
 
     def _on_link_previews_changed(self):
@@ -683,6 +763,8 @@ class ChatGateMain(QWidget):
                 QSystemTrayIcon.Information, 2000)
         else:
             # User wants to close, so shut everything down
+            if self.tts_worker:
+                self.tts_worker.stop()
             self._stop_all_threads()
             self.overlay.hide()
             self.tray.hide()
@@ -826,7 +908,7 @@ class ChatGateMain(QWidget):
         lay.addLayout(row)
 
         self.twitch_status = QLabel("OFFLINE")
-        self.twitch_status.setStyleSheet("font-weight: bold;")
+        self.twitch_status.setStyleSheet("font-weight: bold; color: #888;")
         lay.addWidget(self.twitch_status)
         
         self.twitch_emote_progress = QProgressBar()
@@ -921,7 +1003,7 @@ class ChatGateMain(QWidget):
         lay.addLayout(row)
 
         self.yt_status = QLabel("OFFLINE")
-        self.yt_status.setStyleSheet("font-weight: bold;")
+        self.yt_status.setStyleSheet("font-weight: bold; color: #888;")
         lay.addWidget(self.yt_status)
         lay.addWidget(self._hline())
 
@@ -979,7 +1061,7 @@ class ChatGateMain(QWidget):
         lay.addLayout(row)
 
         self.kick_status = QLabel("OFFLINE")
-        self.kick_status.setStyleSheet("font-weight: bold;")
+        self.kick_status.setStyleSheet("font-weight: bold; color: #888;")
         lay.addWidget(self.kick_status)
         lay.addWidget(self._hline())
 
@@ -1032,7 +1114,7 @@ class ChatGateMain(QWidget):
         lay.addLayout(row)
 
         self.tiktok_status = QLabel("OFFLINE")
-        self.tiktok_status.setStyleSheet("font-weight: bold;")
+        self.tiktok_status.setStyleSheet("font-weight: bold; color: #888;")
         lay.addWidget(self.tiktok_status)
         lay.addWidget(self._hline())
 
@@ -1102,17 +1184,44 @@ class ChatGateMain(QWidget):
         lay.addWidget(self.allow_questions_check)
         lay.addWidget(self._hline())
 
+        # TEXT-TO-SPEECH section
+        h = QHBoxLayout()
+        h.addWidget(QLabel("<b>TEXT-TO-SPEECH</b>"))
+        h.addWidget(make_tooltip_btn(
+            "Read messages aloud using text-to-speech.\n"
+            "Format: '[username] said, [message]'"))
+        h.addStretch()
+        lay.addLayout(h)
+
+        self.read_messages_check = QCheckBox("Read messages aloud")
+        self.read_messages_check.setChecked(self.settings.get("tts_read_messages", False))
+        self.read_messages_check.stateChanged.connect(self._on_tts_toggle)
+        lay.addWidget(self.read_messages_check)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Minimum words:"))
+        self.read_min_words_spin = QSpinBox()
+        self.read_min_words_spin.setRange(1, 100)
+        self.read_min_words_spin.setValue(self.settings.get("tts_min_words", 1))
+        self.read_min_words_spin.valueChanged.connect(self._on_tts_min_words_changed)
+        row.addWidget(self.read_min_words_spin)
+        row.addWidget(make_tooltip_btn(
+            "Only read messages with at least this many words."))
+        row.addStretch()
+        lay.addLayout(row)
+        lay.addWidget(self._hline())
+
         for header_text, tip, attr, setting_key in [
-            ("<b>ALWAYS BLOCK WORDS</b>",
+            ("<b>ALWAYS BLOCK MESSAGES CONTAINING THESE WORDS</b>",
              "Messages containing any of these words will NEVER appear in the overlay.",
              "always_block_list", "always_block_words"),
-            ("<b>HIGH VOLUME BLOCK WORDS</b>",
+            ("<b>BLOCK MESSAGES WITH THESE WORDS WHEN THE FILTER IS ACTIVE</b>",
              "Blocked only when the filter is active (chat exceeds MPS limit).",
              "volume_block_list", "volume_block_words"),
-            ("<b>USER WHITELIST</b>",
+            ("<b>NEVER BLOCK MESSAGES FROM THESE USERS</b>",
              "These users always get through, bypassing all filters.",
              "user_whitelist", "user_whitelist"),
-            ("<b>USER BLACKLIST</b>",
+            ("<b>ALWAYS BLOCK MESSAGES FROM THESE USERS</b>",
              "These users are never shown, regardless of any other settings.",
              "user_blacklist", "user_blacklist"),
         ]:
@@ -1191,7 +1300,7 @@ class ChatGateMain(QWidget):
             self._get_twitch_bypass(), self._get_filters(), self._get_event_flags(),
             _platform_badge_html, fmt_raid, fmt_sub, fmt_subgift, fmt_subgift_bomb,
             fmt_announcement, fmt_watch_streak, fmt_bits, fmt_first_chat)
-        self.irc.message.connect(self.overlay.add_message)
+        self.irc.message.connect(self._on_message_received)
         try:
             self.irc.redeem.connect(self.overlay.add_redeem)
             print("[Main] Connected IRC redeem signal to overlay.add_redeem")
@@ -1204,6 +1313,37 @@ class ChatGateMain(QWidget):
         self.irc.start()
         self.twitch_disconnect_btn.setEnabled(True)
 
+    def _on_message_received(self, html):
+        """Receive message from IRC and handle TTS if enabled"""
+        self.overlay.add_message(html)
+        
+        # Handle TTS reading
+        if self.settings.get("tts_read_messages", False):
+            # Extract username and message from HTML for TTS
+            username_match = re.search(r'<b>([^<]+)</b>', html)
+            if username_match:
+                username = username_match.group(1)
+                
+                # Extract plain text message by removing HTML tags
+                plain_text = re.sub(r'<[^>]+>', '', html)
+                
+                # Remove leading/trailing whitespace and collapse multiple spaces
+                plain_text = ' '.join(plain_text.split())
+                
+                # The message starts after the username
+                username_index = plain_text.find(username)
+                if username_index != -1:
+                    message_text = plain_text[username_index + len(username):].strip()
+                else:
+                    message_text = plain_text.strip()
+                
+                # Check word count
+                word_count = len(message_text.split())
+                min_words = self.settings.get("tts_min_words", 1)
+                
+                if word_count >= min_words and message_text:
+                    self.tts_worker.queue_message(username, message_text)
+
     def _disconnect_twitch(self):
         if self.irc is not None:
             self.irc.stop()
@@ -1214,6 +1354,7 @@ class ChatGateMain(QWidget):
                 pass
         self.twitch_disconnect_btn.setEnabled(False)
         self.twitch_status.setText("OFFLINE")
+        self.twitch_status.setStyleSheet("font-weight: bold; color: #888;")
         self._irc_reconnect_attempt = 0
         self._irc_reconnect_timer.stop()
 
@@ -1284,6 +1425,7 @@ class ChatGateMain(QWidget):
                 pass
         self.yt_disconnect_btn.setEnabled(False)
         self.yt_status.setText("OFFLINE")
+        self.yt_status.setStyleSheet("font-weight: bold; color: #888;")
         self._yt_reconnect_attempt = 0
         self._yt_reconnect_timer.stop()
 
@@ -1332,6 +1474,7 @@ class ChatGateMain(QWidget):
                 pass
         self.kick_disconnect_btn.setEnabled(False)
         self.kick_status.setText("OFFLINE")
+        self.kick_status.setStyleSheet("font-weight: bold; color: #888;")
         self._kick_reconnect_attempt = 0
         self._kick_reconnect_timer.stop()
 
@@ -1381,6 +1524,7 @@ class ChatGateMain(QWidget):
                 pass
         self.tiktok_disconnect_btn.setEnabled(False)
         self.tiktok_status.setText("OFFLINE")
+        self.tiktok_status.setStyleSheet("font-weight: bold; color: #888;")
         self._tiktok_reconnect_attempt = 0
         self._tiktok_reconnect_timer.stop()
 
