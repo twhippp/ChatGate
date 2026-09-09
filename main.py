@@ -221,7 +221,7 @@ def _platform_badge_html(platform):
         fallback = "<span style='color:#00D084;font-size:0.8em'>[KICK]</span> "
     elif platform == "tiktok":
         svg = TIKTOK_SVG
-        fallback = "<span style='color:#000000;font-size:0.8em'>[TT]</span> "
+        fallback = "<span style='color:#1DA1F2;font-size:0.8em'>[TT]</span> "
     else:
         return ""  # No badge for unknown platforms
     try:
@@ -328,6 +328,8 @@ SETTINGS_DEFAULTS = {
     "allow_questions": True,
     "tts_read_messages": False,
     "tts_min_words": 1,
+    "tts_user_nicknames": [],
+    "tts_user_blacklist": [],
 }
 
 def migrate_settings(raw):
@@ -425,9 +427,11 @@ class BubbleWidget(QWidget):
 class BubbleList(QWidget):
     changed = pyqtSignal(list)
 
-    def __init__(self, placeholder="Type and press Enter...", accent="#9146FF", parent=None):
+    def __init__(self, placeholder="Type and press Enter...", accent="#9146FF", validator=None, error_message="Invalid item", parent=None):
         super().__init__(parent)
         self.accent = accent
+        self.validator = validator
+        self.error_message = error_message
         self.items  = []
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -452,7 +456,13 @@ class BubbleList(QWidget):
 
     def _add_from_input(self):
         text = self.input.text().strip()
-        if text: self.add_item(text); self.input.clear()
+        if not text:
+            return
+        if self.validator and not self.validator(text):
+            QMessageBox.warning(self, "Invalid entry", self.error_message)
+            return
+        self.add_item(text)
+        self.input.clear()
 
     def add_item(self, text):
         if text in self.items: return
@@ -636,6 +646,8 @@ class ChatGateMain(QWidget):
             "volume_block_words": self.volume_block_list.get_items(),
             "user_whitelist":     self.user_whitelist.get_items(),
             "user_blacklist":     self.user_blacklist.get_items(),
+            "tts_user_nicknames": self.tts_nickname_list.get_items() if hasattr(self, 'tts_nickname_list') else self.settings.get('tts_user_nicknames', []),
+            "tts_user_blacklist": self.tts_user_blacklist.get_items() if hasattr(self, 'tts_user_blacklist') else self.settings.get('tts_user_blacklist', []),
             "show_link_previews": self.show_link_previews_check.isChecked(),
             "min_words":          self.min_words_spin.value() if hasattr(self, 'min_words_spin') else self.settings.get('min_words', 0),
             "allow_questions":    self.allow_questions_check.isChecked() if hasattr(self, 'allow_questions_check') else self.settings.get('allow_questions', True),
@@ -684,6 +696,21 @@ class ChatGateMain(QWidget):
         self.settings["tts_min_words"] = value
         self.save_settings()
 
+    def _validate_tts_nickname(self, text):
+        if ":" not in text:
+            return False
+        user, nick = text.split(":", 1)
+        return bool(user.strip()) and bool(nick.strip())
+
+    def _get_tts_username(self, username):
+        raw_nicknames = self.settings.get("tts_user_nicknames", [])
+        mapping = {}
+        for entry in raw_nicknames:
+            if ":" in entry:
+                user, nick = entry.split(":", 1)
+                mapping[user.strip().lower()] = nick.strip()
+        return mapping.get(username.strip().lower(), username)
+
     def _on_link_previews_changed(self):
         enabled = self.show_link_previews_check.isChecked()
         self.overlay.show_link_previews = enabled
@@ -694,7 +721,7 @@ class ChatGateMain(QWidget):
         accent = ACCENT.get(index, "#9146FF")
         self.apply_theme(accent)
         for bl in [self.always_block_list, self.volume_block_list,
-                   self.user_whitelist, self.user_blacklist]:
+                   self.user_whitelist, self.user_blacklist, self.tts_nickname_list]:
             bl.update_accent(accent)
 
     def init_tray(self):
@@ -1209,6 +1236,34 @@ class ChatGateMain(QWidget):
             "Only read messages with at least this many words."))
         row.addStretch()
         lay.addLayout(row)
+
+        h = QHBoxLayout()
+        h.addWidget(QLabel("<b>TTS NICKNAME OVERRIDES</b>"))
+        h.addWidget(make_tooltip_btn(
+            "Replace the username spoken by TTS. Use format: username:nickname"))
+        h.addStretch()
+        lay.addLayout(h)
+
+        self.tts_nickname_list = BubbleList(
+            "username:nickname", accent,
+            validator=self._validate_tts_nickname,
+            error_message="Nicknames must use the format username:nickname, e.g. s0ur:sour"
+        )
+        self.tts_nickname_list.set_items(self.settings.get("tts_user_nicknames", []))
+        self.tts_nickname_list.changed.connect(lambda _: self.save_settings())
+        lay.addWidget(self.tts_nickname_list)
+
+        h = QHBoxLayout()
+        h.addWidget(QLabel("<b>TTS BLOCKED USERS</b>"))
+        h.addWidget(make_tooltip_btn(
+            "These users will never be read by TTS, even if their messages appear in chat."))
+        h.addStretch()
+        lay.addLayout(h)
+
+        self.tts_user_blacklist = BubbleList("Type and press Enter...", accent)
+        self.tts_user_blacklist.set_items(self.settings.get("tts_user_blacklist", []))
+        self.tts_user_blacklist.changed.connect(lambda _: self.save_settings())
+        lay.addWidget(self.tts_user_blacklist)
         lay.addWidget(self._hline())
 
         for header_text, tip, attr, setting_key in [
@@ -1337,6 +1392,13 @@ class ChatGateMain(QWidget):
                 else:
                     message_text = plain_text.strip()
                 
+                # Skip TTS for blacklisted users
+                blacklist = [u.strip().lower() for u in self.settings.get("tts_user_blacklist", []) if u.strip()]
+                if username.lower() in blacklist:
+                    return
+
+                username = self._get_tts_username(username)
+
                 # Check word count
                 word_count = len(message_text.split())
                 min_words = self.settings.get("tts_min_words", 1)

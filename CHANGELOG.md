@@ -8,14 +8,16 @@
 - **Disconnect Button**: Quick way to stop streaming on any platform without closing the app
 - **Link Previews**: Automatically fetches and displays metadata (title, description) for URLs in chat messages
 - **Moderator Message Removal**: Automatically removes messages from overlay when Twitch mods delete them in real-time
- - **Badges Support**: Local badge icons for moderator/VIP/subscriber
- - **Channel Points Redeems**:
- - **/me (ACTION) Formatting**: Properly strip control characters and render `/me` messages in italics.
- - **Emote Replacement Fixes**: Token-aware, length-sorted regex emote replacement to avoid accidental username→emoji substitutions.
- - **MPS Throttling**: UI updates for Messages-Per-Second.
- - **Installer Text Update**: Installer message updated in `ChatGate.nsi` to include the provided release text.
- - **Connect/Disconnect Fixes**: Prevents the UI from showing "CONNECTED" after the IRC thread has disconnected; emote-loading status gated on thread activity.
- - **TTS for long messages**: Users may now have a tts read messages that pass through the gate and are of a certain word length they pick.
+- **Badges Support**: Local badge icons for moderator/VIP/subscriber
+- **Channel Points Redeems**:
+- **/me (ACTION) Formatting**: Properly strip control characters and render `/me` messages in italics.
+- **Emote Replacement Fixes**: Token-aware, length-sorted regex emote replacement to avoid accidental username→emoji substitutions.
+- **MPS Throttling**: UI updates for Messages-Per-Second.
+- **TTS for long messages**: Users may now have TTS read messages that pass through the gate and are of a certain word length they pick.
+- **TTS nickname overrides**: Map usernames to spoken nicknames via `username:nickname` entries.
+- **TTS-only blacklist**: Block specific usernames from being spoken while still displaying their chat messages.
+- **Platform badge fallback fixes**: Kick and TikTok now show visible fallback badge indicators if SVG rendering is unavailable.
+- **Installer bundles badge assets**: `badges/*.png` are included in the installer so end users receive local badge resources.
 
 ### Platform Support
 - **Kick**: Channel input, verified user filtering (Always/Normal/Never), MPS-based filtering, auto-reconnection

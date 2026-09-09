@@ -9,6 +9,8 @@ _BADGE_FALLBACK = {
     "m": "<span style='color:#9146FF;'>🛡</span> ",
     "v": "<span style='color:#ffcc00;'>💎</span> ",
     "s": "<span style='color:#FFD700;'>★</span> ",
+    "k": "<span style='color:#00D084;'>[K]</span> ",
+    "t": "<span style='color:#000000;'>[T]</span> ",
 }
 
 def _badge_dir():
@@ -187,11 +189,11 @@ class ChatOverlay(QWidget):
 
     @pyqtSlot(str)
     def add_message(self, html):
-        # Replace simple badge tokens like [m], [v], [s] with images
+        # Replace simple badge tokens like [m], [v], [s], [k], [t] with images
         def _badge_repl(m):
             tok = m.group(1).lower()
             return get_badge_html(tok, size=max(12, getattr(self, '_font_size', 14) - 2))
-        html = re.sub(r"\[([mvsMVS])\]", _badge_repl, html)
+        html = re.sub(r"\[([mvsktMVSKT])\]", _badge_repl, html)
         # Detect channel-points / user-notice redeems and render a banner
         try:
             lower = html.lower()

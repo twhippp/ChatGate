@@ -1,7 +1,12 @@
-
 /__pycache__
 /build
 ChatGate.spec
 /dist
 settings.json
 ChatGate_Setup.exe
+
+**/bin/
+**/obj/
+*.user
+debug.log
+.settings.json
