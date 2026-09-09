@@ -2,6 +2,8 @@
   "tokens": {
     "m": "badges/[m].png",
     "v": "badges/[v].png",
-    "s": "badges/[s].png"
+    "s": "badges/[s].png",
+    "k": "badges/[k].png",
+    "t": "badges/[t].png"
   }
 }

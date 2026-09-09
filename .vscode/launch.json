@@ -1,0 +1,26 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Launch ChatGate",
+            "type": "coreclr",
+            "request": "launch",
+            "program": "${workspaceFolder}/src/ChatGate/bin/Debug/net10.0-windows/win-x64/ChatGate.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/src/ChatGate",
+            "console": "internalConsole",
+            "stopAtEntry": false
+        },
+        {
+            "name": "Build & Launch ChatGate",
+            "type": "coreclr",
+            "request": "launch",
+            "preLaunchTask": "build",
+            "program": "${workspaceFolder}/src/ChatGate/bin/Debug/net10.0-windows/win-x64/ChatGate.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}/src/ChatGate",
+            "console": "internalConsole",
+            "stopAtEntry": false
+        }
+    ]
+}
