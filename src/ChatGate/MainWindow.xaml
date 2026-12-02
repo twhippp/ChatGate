@@ -617,6 +617,33 @@
                                        Foreground="{DynamicResource TextSecondary}"
                                        Margin="0,0,0,8"/>
 
+                            <!-- Channel-point redeems require broadcaster authorization. -->
+                            <Button x:Name="TwitchRedeemsBtn"
+                                    Content="AUTHORIZE REDEEMS"
+                                    Style="{StaticResource ConnectButton}"
+                                    HorizontalAlignment="Stretch"
+                                    Margin="0,0,0,4"
+                                    Padding="0,7"
+                                    Click="TwitchRedeemsBtn_Click"
+                                    ToolTip="Twitch requires the broadcaster account to authorize channel-point redemptions."/>
+                            <TextBlock x:Name="TwitchRedeemsStatusLabel"
+                                       Text="REDEEMS: NOT LINKED"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextMuted}"
+                                       TextWrapping="Wrap"
+                                       Margin="0,0,0,2"/>
+                            <Button x:Name="TwitchReauthBtn"
+                                    Content="RE-AUTHORIZE / SWITCH ACCOUNT"
+                                    HorizontalAlignment="Left"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="{DynamicResource TextMuted}"
+                                    FontSize="10"
+                                    Padding="0"
+                                    Cursor="Hand"
+                                    Visibility="Collapsed"
+                                    Click="TwitchReauthBtn_Click"/>
+
                             <!-- Emote progress bar -->
                             <Border x:Name="TwitchEmoteProgressBorder"
                                     CornerRadius="5"

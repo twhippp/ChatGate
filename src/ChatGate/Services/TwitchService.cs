@@ -10,11 +10,44 @@ namespace ChatGate.Services;
 public sealed partial class TwitchService : IDisposable
 {
     private static readonly HttpClient SharedHttp = new();
+    private static readonly string LogFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatGate", "debug.log");
+    private static readonly object LogLock = new();
+#if DEBUG
+    private static readonly bool DiagnosticLogging = true; // Temporary: Debug-build announcement/CAP diagnosis.
+#else
+    private static readonly bool DiagnosticLogging = false;
+#endif
+
+    private static void Log(string msg)
+    {
+        if (!DiagnosticLogging) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
+            lock (LogLock)
+                File.AppendAllText(LogFile, $"[{DateTime.Now:HH:mm:ss.fff}] [Twitch] {msg}\n");
+        }
+        catch { }
+    }
+
+    private static bool IsCapLine(string rest)
+    {
+        string command = rest;
+        if (command.StartsWith(':'))
+        {
+            int space = command.IndexOf(' ');
+            if (space < 0) return false;
+            command = command.Substring(space + 1);
+        }
+        return command.StartsWith("CAP ", StringComparison.Ordinal);
+    }
 
     private readonly string _channel;
     private double _threshold;
 
     public double Threshold { get => _threshold; set => _threshold = value; }
+    public bool SuppressRedeemHeuristics { get; set; }
     private readonly Dictionary<string, string> _bypass;
     private readonly FilterSettings _filters;
     private readonly EventFlags _eventFlags;
@@ -223,9 +256,10 @@ public sealed partial class TwitchService : IDisposable
             _stream = _tcp.GetStream();
 
             string nick = $"justinfan{Random.Shared.Next(10000, 99999)}";
-            SendRaw($"NICK {nick}\r\n");
             SendRaw("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");
+            SendRaw($"NICK {nick}\r\n");
             SendRaw($"JOIN {_channel}\r\n");
+            Log($"Connected as {nick}; CAP tags/commands requested before NICK");
             StatusChanged?.Invoke("Connected");
 
             var buf = new StringBuilder();
@@ -275,8 +309,15 @@ public sealed partial class TwitchService : IDisposable
                         }
                     }
 
+                    if (IsCapLine(rest))
+                    {
+                        Log($"CAP raw: {line}");
+                        continue;
+                    }
+
                     if (rest.Contains("USERNOTICE", StringComparison.Ordinal))
                     {
+                        Log($"USERNOTICE raw: {line}");
                         HandleUserNotice(tags, rest);
                         continue;
                     }
@@ -338,7 +379,8 @@ public sealed partial class TwitchService : IDisposable
 
                             if (!string.IsNullOrEmpty(reward))
                             {
-                                RedeemReceived?.Invoke(user, reward, "");
+                                if (!SuppressRedeemHeuristics)
+                                    RedeemReceived?.Invoke(user, reward, "");
                                 continue;
                             }
                         }
@@ -625,10 +667,14 @@ public sealed partial class TwitchService : IDisposable
                 }
                 if (string.IsNullOrEmpty(reward)) reward = "Reward";
 
-                RedeemReceived?.Invoke(user, reward, cost ?? "");
+                if (!SuppressRedeemHeuristics)
+                    RedeemReceived?.Invoke(user, reward, cost ?? "");
+                return;
             }
         }
         catch { }
+
+        Log($"Unhandled USERNOTICE msg-id={msgId} content={content}");
     }
 
     private static string FormatTwitchEmotes(string text)

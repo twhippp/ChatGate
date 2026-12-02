@@ -30,6 +30,14 @@ public partial class MainWindow : Window
     private readonly PythonBridge _python;
 
     private TwitchService? _twitch;
+    private readonly TwitchAuthService _twitchAuth;
+    private TwitchEventSubService? _twitchEventSub;
+    private TwitchToken? _twitchToken;
+    private TwitchUser? _twitchUser;
+    private bool _twitchAuthBusy;
+    private bool _twitchRedeemsStarting;
+    private Task? _twitchRedeemsInitTask;
+    private CancellationTokenSource? _twitchAuthCts;
     private KickService? _kick;
 
     private bool _isDarkMode = true;
@@ -94,6 +102,7 @@ public partial class MainWindow : Window
 
         _tts = new TTSService();
         _python = new PythonBridge();
+        _twitchAuth = new TwitchAuthService(TwitchConfig.ClientId);
 
         _python.MessageReceived += OnMessageReceived;
         _python.StatsUpdated += (mps, f) => UpdateStats("youtube", mps, f);
@@ -176,6 +185,7 @@ public partial class MainWindow : Window
         _mpsFlushTimer.Start();
 
         _ = CheckUpdateAsync();
+        _twitchRedeemsInitTask = InitializeTwitchRedeemsAsync();
         Log("OnLoaded: DONE");
         }
         catch (Exception ex) { Log($"OnLoaded EXCEPTION: {ex}"); throw; }
@@ -382,7 +392,7 @@ public partial class MainWindow : Window
 
     // ═══════════════ TWITCH ═══════════════
 
-    private void TwitchConnectBtn_Click(object sender, RoutedEventArgs e)
+    private async void TwitchConnectBtn_Click(object sender, RoutedEventArgs e)
     {
         Log("TwitchConnectBtn_Click: START");
         try
@@ -392,11 +402,13 @@ public partial class MainWindow : Window
             _lastTwitchChannel = TwitchChannelInput.Text.Trim();
             Log($"  channel='{_lastTwitchChannel}'");
             _twitchReconnectTimer.Stop();
+            if (_twitchEventSub != null) await StopRedeemsAsync();
             LaunchIrc();
             ShowOverlay();
+            await TryAutoStartRedeemsAsync();
             Log("TwitchConnectBtn_Click: DONE");
         }
-        catch (Exception ex) { Log($"TwitchConnectBtn_Click EXCEPTION: {ex}"); throw; }
+        catch (Exception ex) { Log($"TwitchConnectBtn_Click EXCEPTION: {ex}"); }
     }
 
     private void LaunchIrc()
@@ -431,6 +443,7 @@ public partial class MainWindow : Window
 
             double threshold = MpsSpinner.Value;
             _twitch = new TwitchService(_lastTwitchChannel, threshold, bypass, filters, events);
+            _twitch.SuppressRedeemHeuristics = _twitchEventSub != null;
 
             _twitch.MessageReceived += OnMessageReceived;
             _twitch.StatsUpdated += (mps, f) => UpdateStats("twitch", mps, f);
@@ -447,8 +460,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { Log($"LaunchIrc EXCEPTION: {ex}"); throw; }
     }
 
-    private void TwitchDisconnectBtn_Click(object sender, RoutedEventArgs e)
+    private async void TwitchDisconnectBtn_Click(object sender, RoutedEventArgs e)
     {
+        await StopRedeemsAsync();
         _twitch?.Stop();
         _twitch?.Dispose();
         _twitch = null;
@@ -473,6 +487,293 @@ public partial class MainWindow : Window
     {
         if (!string.IsNullOrEmpty(_lastTwitchChannel)) LaunchIrc();
     }
+
+    // ═══════════════ TWITCH REDEEMS ═══════════════
+
+    private async Task InitializeTwitchRedeemsAsync()
+    {
+        try
+        {
+            _twitchToken = await _twitchAuth.EnsureValidTokenAsync();
+            if (_twitchToken == null)
+            {
+                _twitchAuth.ClearToken();
+                SetRedeemStatus("NOT LINKED");
+                SetRedeemButton("AUTHORIZE REDEEMS");
+                TwitchReauthBtn.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            _twitchUser = await _twitchAuth.GetCurrentUserAsync(_twitchToken);
+            SetRedeemStatus($"LINKED AS {_twitchUser.DisplayName.ToUpperInvariant()}");
+            SetRedeemButton("ENABLE REDEEMS");
+            TwitchReauthBtn.Visibility = Visibility.Visible;
+        }
+        catch (TwitchAuthException)
+        {
+            _twitchAuth.ClearToken();
+            _twitchToken = null;
+            _twitchUser = null;
+            SetRedeemStatus("NOT LINKED");
+            SetRedeemButton("AUTHORIZE REDEEMS");
+            TwitchReauthBtn.Visibility = Visibility.Collapsed;
+        }
+        catch
+        {
+            // A network or refresh failure is not proof that the saved token is invalid.
+            SetRedeemStatus("TOKEN CHECK FAILED");
+            SetRedeemButton(_twitchToken != null ? "RETRY REDEEMS" : "AUTHORIZE REDEEMS");
+            TwitchReauthBtn.Visibility = _twitchToken != null ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private async Task TryAutoStartRedeemsAsync()
+    {
+        if (_twitchRedeemsInitTask != null) await _twitchRedeemsInitTask;
+        if (_twitchEventSub != null) return;
+        if (_twitchToken == null)
+            _twitchToken = await _twitchAuth.LoadTokenAsync();
+        if (_twitchToken != null)
+            await StartRedeemsAsync();
+    }
+
+    private async void TwitchRedeemsBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_twitchAuthBusy) return;
+        if (_twitchEventSub != null)
+        {
+            bool wasLinked = _twitchToken != null;
+            await StopRedeemsAsync();
+            if (!wasLinked) await AuthorizeRedeemsAsync();
+            return;
+        }
+
+        if (_twitchToken == null)
+            await AuthorizeRedeemsAsync();
+        else
+            await StartRedeemsAsync();
+    }
+
+    private async void TwitchReauthBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_twitchAuthBusy) return;
+        _twitchAuthCts?.Cancel();
+        if (_twitchEventSub != null) await StopRedeemsAsync();
+
+        _twitchAuth.ClearToken();
+        _twitchToken = null;
+        _twitchUser = null;
+        SetRedeemStatus("NOT LINKED");
+        SetRedeemButton("AUTHORIZE REDEEMS");
+        TwitchReauthBtn.Visibility = Visibility.Collapsed;
+        await AuthorizeRedeemsAsync();
+    }
+
+    private async Task AuthorizeRedeemsAsync()
+    {
+        if (_twitchAuthBusy) return;
+        _twitchAuthBusy = true;
+        _twitchAuthCts = new CancellationTokenSource();
+        var ct = _twitchAuthCts.Token;
+        TwitchRedeemsBtn.IsEnabled = false;
+        try
+        {
+            SetRedeemStatus("REQUESTING CODE...");
+            var device = await _twitchAuth.StartDeviceCodeAsync(ct);
+
+            try { Clipboard.SetText(device.UserCode); } catch { }
+            try { Process.Start(new ProcessStartInfo(device.VerificationUri) { UseShellExecute = true }); } catch { }
+
+            MessageBox.Show(
+                $"A browser window should have opened.\n\nGo to: {device.VerificationUri}\n\nEnter this code: {device.UserCode}\n\nSign in with the broadcaster account, approve access, then click OK.",
+                "Authorize Twitch Redeems", MessageBoxButton.OK, MessageBoxImage.Information);
+
+            SetRedeemStatus("WAITING FOR AUTHORIZATION...");
+            _twitchToken = await _twitchAuth.PollForTokenAsync(device, ct);
+            _twitchUser = await _twitchAuth.GetCurrentUserAsync(_twitchToken, ct);
+
+            if (!ValidateRedeemChannel(_twitchUser)) return;
+
+            SetRedeemStatus($"LINKED AS {_twitchUser.DisplayName.ToUpperInvariant()}");
+            TwitchReauthBtn.Visibility = Visibility.Visible;
+            await StartRedeemsAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            SetRedeemStatus("CANCELLED");
+            SetRedeemButton(_twitchToken != null ? "ENABLE REDEEMS" : "AUTHORIZE REDEEMS");
+        }
+        catch (Exception ex)
+        {
+            SetRedeemStatus("NOT LINKED");
+            SetRedeemButton("AUTHORIZE REDEEMS");
+            MessageBox.Show($"Twitch authorization failed:\n\n{ex.Message}", "Twitch Redeems",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _twitchAuthBusy = false;
+            TwitchRedeemsBtn.IsEnabled = true;
+            _twitchAuthCts?.Dispose();
+            _twitchAuthCts = null;
+        }
+    }
+
+    private async Task StartRedeemsAsync()
+    {
+        if (_twitchEventSub != null || _twitchRedeemsStarting) return;
+        _twitchRedeemsStarting = true;
+        try
+        {
+            var token = _twitchToken ?? await _twitchAuth.EnsureValidTokenAsync();
+            if (token == null)
+            {
+                _twitchAuth.ClearToken();
+                _twitchToken = null;
+                _twitchUser = null;
+                SetRedeemStatus("NOT LINKED");
+                SetRedeemButton("AUTHORIZE REDEEMS");
+                TwitchReauthBtn.Visibility = Visibility.Collapsed;
+                return;
+            }
+            if (token.IsExpiring)
+                token = await _twitchAuth.EnsureValidTokenAsync();
+            if (token == null)
+            {
+                _twitchAuth.ClearToken();
+                _twitchToken = null;
+                _twitchUser = null;
+                SetRedeemStatus("AUTHORIZATION EXPIRED");
+                SetRedeemButton("AUTHORIZE REDEEMS");
+                TwitchReauthBtn.Visibility = Visibility.Collapsed;
+                return;
+            }
+            _twitchToken = token;
+
+            var user = _twitchUser ?? await _twitchAuth.GetCurrentUserAsync(token);
+            _twitchUser = user;
+            if (!ValidateRedeemChannel(user)) return;
+
+            var eventSub = new TwitchEventSubService(TwitchConfig.ClientId, user.Id, GetFreshAccessTokenAsync);
+            _twitchEventSub = eventSub;
+            if (_twitch != null) _twitch.SuppressRedeemHeuristics = true;
+            eventSub.RedeemReceived += (redeemer, reward, cost) =>
+                Dispatcher.BeginInvoke(() => _overlay.AddRedeem(redeemer, reward, cost));
+            eventSub.StatusChanged += status =>
+                Dispatcher.BeginInvoke(() =>
+                {
+                    if (!ReferenceEquals(_twitchEventSub, eventSub)) return;
+                    SetRedeemStatus(status);
+
+                    if (status == "CONNECTED" || status.StartsWith("CONNECTED (", StringComparison.Ordinal))
+                    {
+                        if (_twitch != null) _twitch.SuppressRedeemHeuristics = true;
+                    }
+                    else if (status == "CUSTOM REWARD SUBSCRIPTION FAILED")
+                    {
+                        // Fall back to IRC heuristics while EventSub retries the subscription.
+                        if (_twitch != null) _twitch.SuppressRedeemHeuristics = false;
+                    }
+                    else if (status == "REAUTHORIZE")
+                    {
+                        if (_twitch != null) _twitch.SuppressRedeemHeuristics = false;
+                        _twitchAuth.ClearToken();
+                        _twitchToken = null;
+                        _twitchUser = null;
+                        TwitchReauthBtn.Visibility = Visibility.Collapsed;
+                        SetRedeemButton("AUTHORIZE REDEEMS");
+                    }
+                });
+
+            SetRedeemStatus("CONNECTING...");
+            SetRedeemButton("DISABLE REDEEMS");
+            eventSub.Start();
+        }
+        catch (TwitchAuthException ex)
+        {
+            TwitchLog.Write($"Redeem authorization error: {ex.Message}");
+            _twitchEventSub?.Dispose();
+            _twitchEventSub = null;
+            if (_twitch != null) _twitch.SuppressRedeemHeuristics = false;
+            _twitchAuth.ClearToken();
+            _twitchToken = null;
+            _twitchUser = null;
+            SetRedeemStatus("REAUTHORIZE");
+            SetRedeemButton("AUTHORIZE REDEEMS");
+            TwitchReauthBtn.Visibility = Visibility.Collapsed;
+            MessageBox.Show($"Twitch redeems need authorization again:\n\n{ex.Message}", "Twitch Redeems",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        catch (Exception ex)
+        {
+            TwitchLog.Write($"Redeem start error: {ex.Message}");
+            _twitchEventSub?.Dispose();
+            _twitchEventSub = null;
+            if (_twitch != null) _twitch.SuppressRedeemHeuristics = false;
+            SetRedeemStatus("ERROR");
+            SetRedeemButton(_twitchToken != null ? "ENABLE REDEEMS" : "AUTHORIZE REDEEMS");
+            TwitchReauthBtn.Visibility = _twitchToken != null ? Visibility.Visible : Visibility.Collapsed;
+            MessageBox.Show($"Could not start Twitch redeems:\n\n{ex.Message}", "Twitch Redeems",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _twitchRedeemsStarting = false;
+        }
+    }
+
+    private async Task StopRedeemsAsync()
+    {
+        _twitchAuthCts?.Cancel();
+        var service = _twitchEventSub;
+        _twitchEventSub = null;
+        if (service != null)
+        {
+            await service.StopAsync();
+            service.Dispose();
+        }
+        if (_twitch != null) _twitch.SuppressRedeemHeuristics = false;
+
+        SetRedeemStatus(_twitchToken != null
+            ? $"LINKED AS {_twitchUser?.DisplayName.ToUpperInvariant() ?? "TWITCH"} (DISABLED)"
+            : "NOT LINKED");
+        SetRedeemButton(_twitchToken != null ? "ENABLE REDEEMS" : "AUTHORIZE REDEEMS");
+        TwitchReauthBtn.Visibility = _twitchToken != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private bool ValidateRedeemChannel(TwitchUser user)
+    {
+        if (IsRedeemChannel(user.Login)) return true;
+
+        _twitchAuth.ClearToken();
+        _twitchToken = null;
+        _twitchUser = null;
+        SetRedeemStatus("WRONG CHANNEL");
+        SetRedeemButton("AUTHORIZE REDEEMS");
+        TwitchReauthBtn.Visibility = Visibility.Collapsed;
+        MessageBox.Show(
+            "The authorized Twitch account does not match the channel in ChatGate. Change the Twitch channel and connect first, then authorize again.",
+            "Twitch Redeems", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    private async Task<string?> GetFreshAccessTokenAsync(CancellationToken ct)
+    {
+        var token = await _twitchAuth.EnsureValidTokenAsync(ct);
+        if (token == null) return null;
+        _twitchToken = token;
+        return token.AccessToken;
+    }
+
+    private bool IsRedeemChannel(string login)
+    {
+        string channel = (_lastTwitchChannel.Length > 0 ? _lastTwitchChannel : TwitchChannelInput.Text)
+            .Trim().TrimStart('#');
+        return channel.Length > 0 && string.Equals(login, channel, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void SetRedeemStatus(string text) => TwitchRedeemsStatusLabel.Text = $"REDEEMS: {text}";
+    private void SetRedeemButton(string text) => TwitchRedeemsBtn.Content = text;
 
     private void OnEmoteProgress(int current, int total)
     {
@@ -1016,7 +1317,10 @@ public partial class MainWindow : Window
 
     private void StopAllThreads()
     {
+        _twitchAuthCts?.Cancel();
         _twitch?.Stop();
+        _twitchEventSub?.Dispose();
+        _twitchEventSub = null;
         _kick?.Stop();
         _python.StopAll();
         _tts.Stop();
