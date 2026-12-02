@@ -13,11 +13,14 @@ public class PythonBridge : IDisposable
     };
 
     private readonly ConcurrentDictionary<string, Process> _processes = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<Process, byte> _intentionalStops = new();
+    private readonly List<Task> _pendingStops = [];
+    private readonly object _stopLock = new();
 
     public event Action<string>? MessageReceived;
-    public event Action<double, bool>? StatsUpdated;
-    public event Action<string>? StatusChanged;
-    public event Action? Disconnected;
+    public event Action<string, double, bool>? StatsUpdated;
+    public event Action<string, string>? StatusChanged;
+    public event Action<string>? Disconnected;
 
     public void StartYouTube(string handle, double threshold, string bypass, FilterSettings filters)
     {
@@ -72,9 +75,17 @@ public class PythonBridge : IDisposable
 
         process.Exited += (_, _) =>
         {
-            _processes.TryRemove(platform, out _);
+            // A replaced process must not evict the one that replaced it.
+            bool current = _processes.TryGetValue(platform, out var registered) && ReferenceEquals(registered, process);
+            if (current) _processes.TryRemove(platform, out _);
+
+            bool intentional = _intentionalStops.TryRemove(process, out _);
+
             try { process.Dispose(); } catch { }
-            Disconnected?.Invoke();
+
+            // A stop we asked for stays stopped; an unexpected exit still reconnects.
+            if (current && !intentional)
+                Disconnected?.Invoke(platform);
         };
 
         process.Start();
@@ -99,22 +110,39 @@ public class PythonBridge : IDisposable
     {
         if (!_processes.TryRemove(platform, out var process)) return;
 
-        try
-        {
-            var disconnectCmd = new { cmd = "disconnect" };
-            SendCommand(platform, disconnectCmd);
-            process.WaitForExit(2000);
-        }
-        catch { }
+        // Mark before anything else: the exit handler must not schedule a reconnect.
+        _intentionalStops[process] = 0;
 
-        try
+        var stop = Task.Run(() =>
         {
-            if (!process.HasExited)
-                process.Kill();
-        }
-        catch { }
+            try
+            {
+                if (!process.HasExited)
+                {
+                    // The graceful disconnect is only delivered if it is sent before the
+                    // process is forgotten, which is why this no longer goes through
+                    // SendCommand (it looks the process up in the dictionary).
+                    string json = JsonSerializer.Serialize(new { cmd = "disconnect" }, JsonOpts);
+                    process.StandardInput.WriteLine(json);
+                    process.StandardInput.Flush();
+                }
 
-        try { process.Dispose(); } catch { }
+                if (!process.WaitForExit(2000))
+                    process.Kill(entireProcessTree: true);
+            }
+            catch { }
+            finally
+            {
+                _intentionalStops.TryRemove(process, out _);
+                try { process.Dispose(); } catch { }
+            }
+        });
+
+        lock (_stopLock) _pendingStops.Add(stop);
+        stop.ContinueWith(t =>
+        {
+            lock (_stopLock) _pendingStops.Remove(t);
+        }, TaskScheduler.Default);
     }
 
     private void SendCommand(string platform, object command)
@@ -160,12 +188,12 @@ public class PythonBridge : IDisposable
                         mps = mpsProp.GetDouble();
                     if (root.TryGetProperty("filtering", out var filterProp))
                         filtering = filterProp.GetBoolean();
-                    StatsUpdated?.Invoke(mps, filtering);
+                    StatsUpdated?.Invoke(platform, mps, filtering);
                     break;
 
                 case "status":
                     if (root.TryGetProperty("text", out var textProp))
-                        StatusChanged?.Invoke(textProp.GetString() ?? "");
+                        StatusChanged?.Invoke(platform, textProp.GetString() ?? "");
                     break;
             }
         }
@@ -199,6 +227,12 @@ public class PythonBridge : IDisposable
     public void Dispose()
     {
         StopAll();
+
+        // Do not let a sidecar outlive the app; the graceful stop above runs off the UI thread.
+        Task[] pending;
+        lock (_stopLock) pending = [.. _pendingStops];
+        try { Task.WaitAll(pending, 3000); } catch { }
+
         GC.SuppressFinalize(this);
     }
 }

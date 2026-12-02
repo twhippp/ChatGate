@@ -16,6 +16,7 @@ public class TrayIconService : IDisposable
     private const int NIF_INFO = 0x00000010;
     private const int NIIF_INFO = 0x00000001;
     private const int WM_LBUTTONDBLCLK = 0x0203;
+    private const int WM_RBUTTONUP = 0x0205;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct NOTIFYICONDATA
@@ -52,6 +53,7 @@ public class TrayIconService : IDisposable
     private bool _visible;
 
     public event Action? DoubleClicked;
+    public event Action? RightClicked;
 
     public void Create(Window window, string tooltip, string iconPath)
     {
@@ -111,6 +113,11 @@ public class TrayIconService : IDisposable
             if (mouseMsg == WM_LBUTTONDBLCLK)
             {
                 DoubleClicked?.Invoke();
+                handled = true;
+            }
+            else if (mouseMsg == WM_RBUTTONUP)
+            {
+                RightClicked?.Invoke();
                 handled = true;
             }
         }

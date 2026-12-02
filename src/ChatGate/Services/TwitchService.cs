@@ -48,9 +48,9 @@ public sealed partial class TwitchService : IDisposable
 
     public double Threshold { get => _threshold; set => _threshold = value; }
     public bool SuppressRedeemHeuristics { get; set; }
-    private readonly Dictionary<string, string> _bypass;
-    private readonly FilterSettings _filters;
-    private readonly EventFlags _eventFlags;
+    private Dictionary<string, string> _bypass;
+    private FilterSettings _filters;
+    private EventFlags _eventFlags;
 
     private readonly object _lock = new();
     private readonly ConcurrentQueue<DateTime> _msgTimes = new();
@@ -174,6 +174,16 @@ public sealed partial class TwitchService : IDisposable
         FilterSettings filters, EventFlags eventFlags)
     {
         _channel = $"#{channel.ToLowerInvariant().Trim().TrimStart('#')}";
+        _threshold = threshold;
+        _bypass = bypass;
+        _filters = filters;
+        _eventFlags = eventFlags;
+    }
+
+    /// <summary>Applies live setting changes without reconnecting (C12).</summary>
+    public void UpdateSettings(double threshold, Dictionary<string, string> bypass,
+        FilterSettings filters, EventFlags eventFlags)
+    {
         _threshold = threshold;
         _bypass = bypass;
         _filters = filters;
@@ -483,23 +493,28 @@ public sealed partial class TwitchService : IDisposable
 
     private bool ShouldShow(string user, string msg, List<string> roles, double mps)
     {
-        if (_filters.UserBlacklist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
+        // Snapshot the live settings so one message is not filtered by a half-applied change.
+        FilterSettings filters = _filters;
+        Dictionary<string, string> bypass = _bypass;
+        double threshold = _threshold;
+
+        if (filters.UserBlacklist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
             return false;
-        if (_filters.UserWhitelist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
+        if (filters.UserWhitelist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
             return true;
 
         string msgLower = msg.ToLowerInvariant();
 
-        foreach (string word in _filters.AlwaysBlockWords)
+        foreach (string word in filters.AlwaysBlockWords)
         {
             if (msgLower.Contains(word.ToLowerInvariant())) return false;
         }
 
-        bool isFiltering = mps >= _threshold;
+        bool isFiltering = mps >= threshold;
 
         if (isFiltering)
         {
-            foreach (string word in _filters.VolumeBlockWords)
+            foreach (string word in filters.VolumeBlockWords)
             {
                 if (msgLower.Contains(word.ToLowerInvariant())) return false;
             }
@@ -508,7 +523,7 @@ public sealed partial class TwitchService : IDisposable
         bool? roleResult = null;
         foreach (string role in roles)
         {
-            if (_bypass.TryGetValue(role, out string rule))
+            if (bypass.TryGetValue(role, out string rule))
             {
                 if (rule == "Always") return true;
                 if (rule == "Never" && roleResult == null) roleResult = false;
@@ -517,8 +532,8 @@ public sealed partial class TwitchService : IDisposable
         if (roleResult == false) return false;
         if (!isFiltering) return true;
 
-        int minWords = _filters.MinWords;
-        bool allowQuestions = _filters.AllowQuestions;
+        int minWords = filters.MinWords;
+        bool allowQuestions = filters.AllowQuestions;
         var tokens = WordPattern.Matches(msgLower);
 
         if (allowQuestions && tokens.Count > 0 && (QuestionWords.Contains(tokens[0].Value) || msgLower.Contains('?')))

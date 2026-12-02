@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -105,9 +106,20 @@ public partial class MainWindow : Window
         _twitchAuth = new TwitchAuthService(TwitchConfig.ClientId);
 
         _python.MessageReceived += OnMessageReceived;
-        _python.StatsUpdated += (mps, f) => UpdateStats("youtube", mps, f);
-        _python.StatusChanged += s => Dispatcher.BeginInvoke(() => YoutubeStatusLabel.Text = s.ToUpper());
-        _python.Disconnected += () => Dispatcher.BeginInvoke(OnYtDisconnected);
+        _python.StatsUpdated += (platform, mps, f) => UpdateStats(platform, mps, f);
+        _python.StatusChanged += (platform, s) => Dispatcher.BeginInvoke(() =>
+        {
+            var label = platform.Equals("tiktok", StringComparison.OrdinalIgnoreCase)
+                ? TiktokStatusLabel
+                : YoutubeStatusLabel;
+            label.Text = s.ToUpper();
+        });
+        _python.Disconnected += platform => Dispatcher.BeginInvoke(() =>
+        {
+            // A sidecar exit belongs to the tab that owns it.
+            if (platform.Equals("tiktok", StringComparison.OrdinalIgnoreCase)) OnTiktokDisconnected();
+            else OnYtDisconnected();
+        });
 
         // Timer setup
         _twitchReconnectTimer.Tick += (_, _) => { _twitchReconnectTimer.Stop(); DoIrcReconnect(); };
@@ -196,6 +208,31 @@ public partial class MainWindow : Window
         var iconPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Resources", "ChatGate.ico");
         _trayIcon.Create(this, "ChatGate", iconPath);
         _trayIcon.DoubleClicked += ShowFromTray;
+        _trayIcon.RightClicked += ShowTrayMenu;
+    }
+
+    private void ShowTrayMenu()
+    {
+        var menu = new ContextMenu { Placement = PlacementMode.Mouse };
+
+        var show = new MenuItem { Header = "Show ChatGate" };
+        show.Click += (_, _) => ShowFromTray();
+
+        var quit = new MenuItem { Header = "Quit ChatGate" };
+        quit.Click += (_, _) => QuitFromTray();
+
+        menu.Items.Add(show);
+        menu.Items.Add(new Separator());
+        menu.Items.Add(quit);
+        menu.IsOpen = true;
+    }
+
+    private void QuitFromTray()
+    {
+        _forceClose = true;
+        try { Close(); }
+        catch (Exception ex) { Log($"QuitFromTray EXCEPTION: {ex}"); }
+        Application.Current.Shutdown();
     }
 
     private void ShowFromTray()
@@ -226,7 +263,7 @@ public partial class MainWindow : Window
             WindowState = WindowState.Minimized;
             Hide();
             _trayIcon.SetVisible(true);
-            _trayIcon.ShowBalloon("ChatGate", "Minimized to tray. Right-click tray icon and close to exit.");
+            _trayIcon.ShowBalloon("ChatGate", "Minimized to tray. Right-click the tray icon and choose Quit to exit.");
             return;
         }
 
@@ -352,10 +389,37 @@ public partial class MainWindow : Window
         } catch { }
 
         SettingsService.Save(_settings);
+        ApplyLiveSettings();
     }
 
     private static string GetBypassText(ComboBox combo) =>
         combo.SelectedItem is ComboBoxItem item ? item.Content.ToString() ?? "Normal" : "Normal";
+
+    private Dictionary<string, string> BuildTwitchBypass() => new()
+    {
+        ["broadcaster"] = GetBypassText(TwitchBypassBroadcaster),
+        ["mod"] = GetBypassText(TwitchBypassMod),
+        ["vip"] = GetBypassText(TwitchBypassVip),
+        ["sub"] = GetBypassText(TwitchBypassSub),
+    };
+
+    private EventFlags BuildTwitchEvents() => new()
+    {
+        ShowRaids = TwitchShowRaids.IsChecked == true,
+        ShowSubs = TwitchShowSubs.IsChecked == true,
+        ShowBits = TwitchShowBits.IsChecked == true,
+        ShowAnnouncements = TwitchShowAnnouncements.IsChecked == true,
+        ShowFirstChat = TwitchShowFirstChat.IsChecked == true,
+        ShowWatchStreaks = TwitchShowWatchStreaks.IsChecked == true,
+    };
+
+    // C12: settings changes reach the live connections without reconnecting.
+    private void ApplyLiveSettings()
+    {
+        var filters = _settings.ToFilterSettings();
+        _twitch?.UpdateSettings(MpsSpinner.Value, BuildTwitchBypass(), filters, BuildTwitchEvents());
+        _kick?.UpdateSettings(MpsSpinner.Value, GetBypassText(KickBypassVerified), filters);
+    }
 
     // ═══════════════ CENTRAL MESSAGE HANDLER (ALL PLATFORMS) ═══════════════
 
@@ -424,22 +488,8 @@ public partial class MainWindow : Window
             }
 
             var filters = _settings.ToFilterSettings();
-            var events = new EventFlags
-            {
-                ShowRaids = TwitchShowRaids.IsChecked == true,
-                ShowSubs = TwitchShowSubs.IsChecked == true,
-                ShowBits = TwitchShowBits.IsChecked == true,
-                ShowAnnouncements = TwitchShowAnnouncements.IsChecked == true,
-                ShowFirstChat = TwitchShowFirstChat.IsChecked == true,
-                ShowWatchStreaks = TwitchShowWatchStreaks.IsChecked == true,
-            };
-            var bypass = new Dictionary<string, string>
-            {
-                ["broadcaster"] = GetBypassText(TwitchBypassBroadcaster),
-                ["mod"] = GetBypassText(TwitchBypassMod),
-                ["vip"] = GetBypassText(TwitchBypassVip),
-                ["sub"] = GetBypassText(TwitchBypassSub),
-            };
+            var events = BuildTwitchEvents();
+            var bypass = BuildTwitchBypass();
 
             double threshold = MpsSpinner.Value;
             _twitch = new TwitchService(_lastTwitchChannel, threshold, bypass, filters, events);
@@ -1136,9 +1186,8 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(AlwaysBlockInput.Text))
         {
-            AddBubbleItem(AlwaysBlockItems, _alwaysBlockWords, AlwaysBlockInput.Text.Trim());
+            AddBubbleItem(AlwaysBlockItems, _alwaysBlockWords, AlwaysBlockInput.Text.Trim(), SaveSettings);
             AlwaysBlockInput.Text = "";
-            SaveSettings();
             e.Handled = true;
         }
     }
@@ -1147,9 +1196,8 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(VolumeBlockInput.Text))
         {
-            AddBubbleItem(VolumeBlockItems, _volumeBlockWords, VolumeBlockInput.Text.Trim());
+            AddBubbleItem(VolumeBlockItems, _volumeBlockWords, VolumeBlockInput.Text.Trim(), SaveSettings);
             VolumeBlockInput.Text = "";
-            SaveSettings();
             e.Handled = true;
         }
     }
@@ -1158,9 +1206,8 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(UserWhitelistInput.Text))
         {
-            AddBubbleItem(UserWhitelistItems, _userWhitelist, UserWhitelistInput.Text.Trim());
+            AddBubbleItem(UserWhitelistItems, _userWhitelist, UserWhitelistInput.Text.Trim(), SaveSettings);
             UserWhitelistInput.Text = "";
-            SaveSettings();
             e.Handled = true;
         }
     }
@@ -1169,9 +1216,8 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(UserBlacklistInput.Text))
         {
-            AddBubbleItem(UserBlacklistItems, _userBlacklist, UserBlacklistInput.Text.Trim());
+            AddBubbleItem(UserBlacklistItems, _userBlacklist, UserBlacklistInput.Text.Trim(), SaveSettings);
             UserBlacklistInput.Text = "";
-            SaveSettings();
             e.Handled = true;
         }
     }
@@ -1186,10 +1232,9 @@ public partial class MainWindow : Window
                 MessageBox.Show("Nicknames must use the format username:nickname", "Invalid entry");
                 return;
             }
-            AddBubbleItem(TtsNicknameItems, _ttsNicknames, text);
+            AddBubbleItem(TtsNicknameItems, _ttsNicknames, text,
+                () => { _tts.Nicknames = ParseNicknames(_ttsNicknames); SaveSettings(); });
             TtsNicknameInput.Text = "";
-            _tts.Nicknames = ParseNicknames(_ttsNicknames);
-            SaveSettings();
             e.Handled = true;
         }
     }
@@ -1198,15 +1243,14 @@ public partial class MainWindow : Window
     {
         if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(TtsBlacklistInput.Text))
         {
-            AddBubbleItem(TtsBlacklistItems, _ttsBlacklist, TtsBlacklistInput.Text.Trim());
+            AddBubbleItem(TtsBlacklistItems, _ttsBlacklist, TtsBlacklistInput.Text.Trim(),
+                () => { _tts.Blacklist = new HashSet<string>(_ttsBlacklist, StringComparer.OrdinalIgnoreCase); SaveSettings(); });
             TtsBlacklistInput.Text = "";
-            _tts.Blacklist = new HashSet<string>(_ttsBlacklist, StringComparer.OrdinalIgnoreCase);
-            SaveSettings();
             e.Handled = true;
         }
     }
 
-    private static void AddBubbleItem(ItemsControl itemsControl, List<string> list, string text)
+    private static void AddBubbleItem(ItemsControl itemsControl, List<string> list, string text, Action? onChanged = null)
     {
         if (list.Contains(text)) return;
         list.Add(text);
@@ -1228,14 +1272,14 @@ public partial class MainWindow : Window
                         VerticalAlignment = VerticalAlignment.Center,
                         Margin = new Thickness(0, 0, 4, 0),
                     },
-                    CreateRemoveButton(itemsControl, list, text)
+                    CreateRemoveButton(itemsControl, list, text, onChanged)
                 }
             }
         };
         itemsControl.Items.Add(border);
     }
 
-    private static Button CreateRemoveButton(ItemsControl itemsControl, List<string> list, string text)
+    private static Button CreateRemoveButton(ItemsControl itemsControl, List<string> list, string text, Action? onChanged)
     {
         var btn = new Button
         {
@@ -1260,6 +1304,8 @@ public partial class MainWindow : Window
                     break;
                 }
             }
+            // A removal is a settings change: persist it and push it to the live connections.
+            onChanged?.Invoke();
         };
         return btn;
     }

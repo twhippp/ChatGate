@@ -29,8 +29,8 @@ public sealed class KickService : IDisposable
 
     private readonly string _channel;
     private double _threshold;
-    private readonly string _bypassMember;
-    private readonly FilterSettings _filters;
+    private string _bypassMember;
+    private FilterSettings _filters;
 
     public double Threshold { get => _threshold; set => _threshold = value; }
     public bool IsRunning { get; private set; }
@@ -58,6 +58,14 @@ public sealed class KickService : IDisposable
         _http.DefaultRequestHeaders.Add("Referer", $"https://kick.com/{_channel}");
     }
 
+    /// <summary>Applies live setting changes without reconnecting (C12).</summary>
+    public void UpdateSettings(double threshold, string bypassMember, FilterSettings filters)
+    {
+        _threshold = threshold;
+        _bypassMember = bypassMember;
+        _filters = filters;
+    }
+
     public void Start()
     {
         if (IsRunning) return;
@@ -79,7 +87,7 @@ public sealed class KickService : IDisposable
 
     private void TickLoop()
     {
-        while (!_cts.IsCancellationRequested)
+        while (IsRunning && !_cts.IsCancellationRequested)
         {
             try { Thread.Sleep(1000); }
             catch (ThreadInterruptedException) { break; }
@@ -101,6 +109,9 @@ public sealed class KickService : IDisposable
             _chatroomId = GetChatroomId(_channel).GetAwaiter().GetResult();
             if (_chatroomId is null)
             {
+                // A channel that cannot be found is a configuration problem, not a dropped
+                // connection: report it once and stay offline until the user reconnects.
+                IsRunning = false;
                 StatusChanged?.Invoke("KICK UNAVAILABLE - Could not find channel");
                 return;
             }
@@ -113,6 +124,13 @@ public sealed class KickService : IDisposable
         catch (Exception ex) when (!_cts.IsCancellationRequested)
         {
             StatusChanged?.Invoke($"KICK UNAVAILABLE - {ex.Message}");
+        }
+        finally
+        {
+            // Only a socket that actually opened schedules a reconnect. A failed channel lookup
+            // has already cleared IsRunning, and a user stop is no longer running either.
+            if (IsRunning && !_cts.IsCancellationRequested)
+                Disconnected?.Invoke();
         }
     }
 
@@ -147,20 +165,24 @@ public sealed class KickService : IDisposable
     private async Task ConnectWebSocket(string url)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
-        var clientWebSocket = new ClientWebSocket();
+        using var clientWebSocket = new ClientWebSocket();
         await clientWebSocket.ConnectAsync(new Uri(url), cts.Token);
         _ws = clientWebSocket;
 
-        StatusChanged?.Invoke("Connected to Pusher");
-
-        var sendTask = SendSubscribeMessages(cts.Token);
-        var recvTask = ReceiveLoop(cts.Token);
-
-        await Task.WhenAny(sendTask, recvTask);
-
-        if (!_cts.IsCancellationRequested)
+        try
         {
-            Disconnected?.Invoke();
+            StatusChanged?.Invoke("Connected to Pusher");
+
+            // Subscribing must complete before the receive loop starts, and a failed send
+            // is a connection failure rather than a reason to report "connected".
+            await SendSubscribeMessages(cts.Token);
+
+            // Await the receive loop itself: it only completes when the socket dies or we stop.
+            await ReceiveLoop(cts.Token);
+        }
+        finally
+        {
+            _ws = null;
         }
     }
 
@@ -183,20 +205,43 @@ public sealed class KickService : IDisposable
         var buffer = new byte[8192];
         var sb = new StringBuilder();
 
-        while (!ct.IsCancellationRequested && _ws?.State == WebSocketState.Open)
+        try
         {
-            sb.Clear();
-            WebSocketReceiveResult result;
-            do
+            while (!ct.IsCancellationRequested)
             {
-                result = await _ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
-                if (result.MessageType == WebSocketMessageType.Close)
-                    return;
-                sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
-            } while (!result.EndOfMessage);
+                var ws = _ws;
+                if (ws is null || ws.State != WebSocketState.Open) return;
 
-            HandleMessage(sb.ToString());
+                sb.Clear();
+                WebSocketReceiveResult result;
+                do
+                {
+                    result = await ws.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+                    if (result.MessageType == WebSocketMessageType.Close)
+                        return;
+                    sb.Append(Encoding.UTF8.GetString(buffer, 0, result.Count));
+                } while (!result.EndOfMessage);
+
+                HandleMessage(sb.ToString());
+            }
         }
+        catch (OperationCanceledException) { }
+        catch (WebSocketException) { }
+        catch (ObjectDisposedException) { }
+    }
+
+    private void SendPong()
+    {
+        var ws = _ws;
+        if (ws is null || ws.State != WebSocketState.Open) return;
+
+        try
+        {
+            var bytes = Encoding.UTF8.GetBytes("""{"event":"pusher:pong","data":{}}""");
+            ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None)
+                .GetAwaiter().GetResult();
+        }
+        catch { }
     }
 
     private void HandleMessage(string raw)
@@ -210,6 +255,27 @@ public sealed class KickService : IDisposable
             if (evt == "pusher:connection_established")
             {
                 StatusChanged?.Invoke("Connected to Pusher");
+                return;
+            }
+
+            // Pusher closes a socket that stops answering its heartbeat.
+            if (evt == "pusher:ping")
+            {
+                SendPong();
+                return;
+            }
+
+            if (evt == "pusher:error")
+            {
+                string? detail = null;
+                if (root.TryGetProperty("data", out var errEl))
+                {
+                    if (errEl.ValueKind == JsonValueKind.Object && errEl.TryGetProperty("message", out var msgEl))
+                        detail = msgEl.GetString();
+                    else if (errEl.ValueKind == JsonValueKind.String)
+                        detail = errEl.GetString();
+                }
+                StatusChanged?.Invoke($"KICK ERROR - {detail ?? "Pusher rejected the connection"}");
                 return;
             }
 
@@ -273,7 +339,10 @@ public sealed class KickService : IDisposable
 
     private bool ShouldShow(string user, string msg, bool isVerified, double mps)
     {
+        // Snapshot the live settings so one message is not filtered by a half-applied change.
         var f = _filters;
+        string bypassMember = _bypassMember;
+        double threshold = _threshold;
         var userLower = user.ToLowerInvariant();
 
         if (f.UserBlacklist.Any(u => string.Equals(u, userLower, StringComparison.OrdinalIgnoreCase)))
@@ -288,7 +357,7 @@ public sealed class KickService : IDisposable
                 return false;
         }
 
-        bool isFiltering = mps >= _threshold;
+        bool isFiltering = mps >= threshold;
 
         if (isFiltering)
         {
@@ -307,8 +376,8 @@ public sealed class KickService : IDisposable
 
         if (isVerified)
         {
-            if (_bypassMember == "Always") return true;
-            if (_bypassMember == "Never") return false;
+            if (bypassMember == "Always") return true;
+            if (bypassMember == "Never") return false;
         }
 
         if (isFiltering)
