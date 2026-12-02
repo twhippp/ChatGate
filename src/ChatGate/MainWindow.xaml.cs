@@ -106,20 +106,9 @@ public partial class MainWindow : Window
         _twitchAuth = new TwitchAuthService(TwitchConfig.ClientId);
 
         _python.MessageReceived += OnMessageReceived;
-        _python.StatsUpdated += (platform, mps, f) => UpdateStats(platform, mps, f);
-        _python.StatusChanged += (platform, s) => Dispatcher.BeginInvoke(() =>
-        {
-            var label = platform.Equals("tiktok", StringComparison.OrdinalIgnoreCase)
-                ? TiktokStatusLabel
-                : YoutubeStatusLabel;
-            label.Text = s.ToUpper();
-        });
-        _python.Disconnected += platform => Dispatcher.BeginInvoke(() =>
-        {
-            // A sidecar exit belongs to the tab that owns it.
-            if (platform.Equals("tiktok", StringComparison.OrdinalIgnoreCase)) OnTiktokDisconnected();
-            else OnYtDisconnected();
-        });
+        _python.StatsUpdated += UpdateStats;
+        _python.StatusChanged += OnSidecarStatus;
+        _python.Disconnected += OnSidecarDisconnected;
 
         // Timer setup
         _twitchReconnectTimer.Tick += (_, _) => { _twitchReconnectTimer.Stop(); DoIrcReconnect(); };
@@ -231,8 +220,7 @@ public partial class MainWindow : Window
     {
         _forceClose = true;
         try { Close(); }
-        catch (Exception ex) { Log($"QuitFromTray EXCEPTION: {ex}"); }
-        Application.Current.Shutdown();
+        finally { Application.Current.Shutdown(); }
     }
 
     private void ShowFromTray()
@@ -397,28 +385,28 @@ public partial class MainWindow : Window
 
     private Dictionary<string, string> BuildTwitchBypass() => new()
     {
-        ["broadcaster"] = GetBypassText(TwitchBypassBroadcaster),
-        ["mod"] = GetBypassText(TwitchBypassMod),
-        ["vip"] = GetBypassText(TwitchBypassVip),
-        ["sub"] = GetBypassText(TwitchBypassSub),
+        ["broadcaster"] = _settings.BypassBroadcaster,
+        ["mod"] = _settings.BypassMod,
+        ["vip"] = _settings.BypassVip,
+        ["sub"] = _settings.BypassSub,
     };
 
     private EventFlags BuildTwitchEvents() => new()
     {
-        ShowRaids = TwitchShowRaids.IsChecked == true,
-        ShowSubs = TwitchShowSubs.IsChecked == true,
-        ShowBits = TwitchShowBits.IsChecked == true,
-        ShowAnnouncements = TwitchShowAnnouncements.IsChecked == true,
-        ShowFirstChat = TwitchShowFirstChat.IsChecked == true,
-        ShowWatchStreaks = TwitchShowWatchStreaks.IsChecked == true,
+        ShowRaids = _settings.ShowRaids,
+        ShowSubs = _settings.ShowSubs,
+        ShowBits = _settings.ShowBits,
+        ShowAnnouncements = _settings.ShowAnnouncements,
+        ShowFirstChat = _settings.ShowFirstChat,
+        ShowWatchStreaks = _settings.ShowWatchStreaks,
     };
 
     // C12: settings changes reach the live connections without reconnecting.
     private void ApplyLiveSettings()
     {
         var filters = _settings.ToFilterSettings();
-        _twitch?.UpdateSettings(MpsSpinner.Value, BuildTwitchBypass(), filters, BuildTwitchEvents());
-        _kick?.UpdateSettings(MpsSpinner.Value, GetBypassText(KickBypassVerified), filters);
+        _twitch?.UpdateSettings(_settings.Mps, BuildTwitchBypass(), filters, BuildTwitchEvents());
+        _kick?.UpdateSettings(_settings.Mps, _settings.BypassKickVerified, filters);
     }
 
     // ═══════════════ CENTRAL MESSAGE HANDLER (ALL PLATFORMS) ═══════════════
@@ -491,8 +479,7 @@ public partial class MainWindow : Window
             var events = BuildTwitchEvents();
             var bypass = BuildTwitchBypass();
 
-            double threshold = MpsSpinner.Value;
-            _twitch = new TwitchService(_lastTwitchChannel, threshold, bypass, filters, events);
+            _twitch = new TwitchService(_lastTwitchChannel, _settings.Mps, bypass, filters, events);
             _twitch.SuppressRedeemHeuristics = _twitchEventSub != null;
 
             _twitch.MessageReceived += OnMessageReceived;
@@ -864,10 +851,8 @@ public partial class MainWindow : Window
     private void LaunchYt()
     {
         _python.StopYouTube();
-        double threshold = MpsSpinner.Value;
-        string bypass = GetBypassText(YoutubeBypassMember);
         var filters = _settings.ToFilterSettings();
-        _python.StartYouTube(_lastYtHandle, threshold, bypass, filters);
+        _python.StartYouTube(_lastYtHandle, _settings.Mps, _settings.BypassYtMember, filters);
         YoutubeDisconnectBtn.IsEnabled = true;
     }
 
@@ -916,11 +901,8 @@ public partial class MainWindow : Window
             _kick.StatsUpdated -= (_, f) => { };
         }
 
-        double threshold = MpsSpinner.Value;
-        string bypass = GetBypassText(KickBypassVerified);
         var filters = _settings.ToFilterSettings();
-
-        _kick = new KickService(_lastKickChannel, threshold, bypass, filters);
+        _kick = new KickService(_lastKickChannel, _settings.Mps, _settings.BypassKickVerified, filters);
         _kick.MessageReceived += OnMessageReceived;
         _kick.StatsUpdated += (mps, f) => UpdateStats("kick", mps, f);
         _kick.StatusChanged += s => Dispatcher.BeginInvoke(() => KickStatusLabel.Text = s.ToUpper());
@@ -971,10 +953,8 @@ public partial class MainWindow : Window
     private void LaunchTiktok()
     {
         _python.StopTikTok();
-        double threshold = MpsSpinner.Value;
-        string bypass = GetBypassText(TiktokBypassFollower);
         var filters = _settings.ToFilterSettings();
-        _python.StartTikTok(_lastTiktokHandle, threshold, bypass, filters);
+        _python.StartTikTok(_lastTiktokHandle, _settings.Mps, _settings.BypassTiktokFollower, filters);
         TiktokDisconnectBtn.IsEnabled = true;
     }
 
@@ -1001,6 +981,16 @@ public partial class MainWindow : Window
     {
         if (!string.IsNullOrEmpty(_lastTiktokHandle)) LaunchTiktok();
     }
+
+    // Sidecar events belong to the tab that owns them.
+    private void OnSidecarStatus(string platform, string text) => Dispatcher.BeginInvoke(() =>
+        (platform == "tiktok" ? TiktokStatusLabel : YoutubeStatusLabel).Text = text.ToUpper());
+
+    private void OnSidecarDisconnected(string platform) => Dispatcher.BeginInvoke(() =>
+    {
+        if (platform == "tiktok") OnTiktokDisconnected();
+        else OnYtDisconnected();
+    });
 
     // ═══════════════ OVERLAY ═══════════════
 

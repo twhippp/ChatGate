@@ -32,7 +32,6 @@ public sealed class KickService : IDisposable
     private string _bypassMember;
     private FilterSettings _filters;
 
-    public double Threshold { get => _threshold; set => _threshold = value; }
     public bool IsRunning { get; private set; }
 
     private readonly ConcurrentQueue<DateTime> _msgTimes = new();
@@ -41,8 +40,6 @@ public sealed class KickService : IDisposable
 
     private int? _chatroomId;
     private WebSocket? _ws;
-    private Thread? _wsThread;
-    private Thread? _tickThread;
     private bool _disposed;
 
     public KickService(string channel, double threshold, string bypassMember, FilterSettings filters)
@@ -70,19 +67,15 @@ public sealed class KickService : IDisposable
     {
         if (IsRunning) return;
         IsRunning = true;
-        _tickThread = new Thread(TickLoop) { IsBackground = true, Name = "Kick-Tick" };
-        _tickThread.Start();
-
-        _wsThread = new Thread(Run) { IsBackground = true, Name = "Kick-WS" };
-        _wsThread.Start();
+        new Thread(TickLoop) { IsBackground = true, Name = "Kick-Tick" }.Start();
+        new Thread(Run) { IsBackground = true, Name = "Kick-WS" }.Start();
     }
 
     public void Stop()
     {
         IsRunning = false;
         _cts.Cancel();
-        try { _ws?.CloseAsync(WebSocketCloseStatus.NormalClosure, "Stopped", CancellationToken.None).Wait(1000); }
-        catch { /* ignore */ }
+        try { _ws?.Abort(); } catch { /* already closed */ }
     }
 
     private void TickLoop()
@@ -117,8 +110,6 @@ public sealed class KickService : IDisposable
             }
 
             string wsUrl = $"wss://{PusherHost}:443/app/{PusherKey}?protocol=7&client=js&version=7.0.0&flash=false";
-            StatusChanged?.Invoke($"Connecting to {_channel}...");
-
             ConnectWebSocket(wsUrl).GetAwaiter().GetResult();
         }
         catch (Exception ex) when (!_cts.IsCancellationRequested)
@@ -134,30 +125,19 @@ public sealed class KickService : IDisposable
         }
     }
 
+    // Failures are reported once by Run, so nothing here writes debug text to the status label.
     private async Task<int?> GetChatroomId(string channel)
     {
         try
         {
-            StatusChanged?.Invoke($"Looking up chatroom for {channel}...");
             using var resp = await _http.GetAsync($"https://kick.com/api/v2/channels/{channel}");
-            StatusChanged?.Invoke($"API response: {(int)resp.StatusCode}");
-
-            if (!resp.IsSuccessStatusCode)
-            {
-                var body = await resp.Content.ReadAsStringAsync();
-                StatusChanged?.Invoke($"Error: {(int)resp.StatusCode} - {body[..Math.Min(100, body.Length)]}");
-                return null;
-            }
+            if (!resp.IsSuccessStatusCode) return null;
 
             var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
-            var chatroom = json.GetProperty("chatroom");
-            var id = chatroom.GetProperty("id").GetInt32();
-            StatusChanged?.Invoke($"Found chatroom ID: {id}");
-            return id;
+            return json.GetProperty("chatroom").GetProperty("id").GetInt32();
         }
-        catch (Exception ex)
+        catch
         {
-            StatusChanged?.Invoke($"Error: {ex.Message}");
             return null;
         }
     }
@@ -252,12 +232,6 @@ public sealed class KickService : IDisposable
             var root = doc.RootElement;
             var evt = root.TryGetProperty("event", out var ev) ? ev.GetString() : null;
 
-            if (evt == "pusher:connection_established")
-            {
-                StatusChanged?.Invoke("Connected to Pusher");
-                return;
-            }
-
             // Pusher closes a socket that stops answering its heartbeat.
             if (evt == "pusher:ping")
             {
@@ -267,15 +241,12 @@ public sealed class KickService : IDisposable
 
             if (evt == "pusher:error")
             {
-                string? detail = null;
-                if (root.TryGetProperty("data", out var errEl))
-                {
-                    if (errEl.ValueKind == JsonValueKind.Object && errEl.TryGetProperty("message", out var msgEl))
-                        detail = msgEl.GetString();
-                    else if (errEl.ValueKind == JsonValueKind.String)
-                        detail = errEl.GetString();
-                }
-                StatusChanged?.Invoke($"KICK ERROR - {detail ?? "Pusher rejected the connection"}");
+                string detail = root.TryGetProperty("data", out var errEl) &&
+                                errEl.ValueKind == JsonValueKind.Object &&
+                                errEl.TryGetProperty("message", out var msgEl)
+                    ? msgEl.GetString() ?? "Pusher rejected the connection"
+                    : "Pusher rejected the connection";
+                StatusChanged?.Invoke($"KICK ERROR - {detail}");
                 return;
             }
 

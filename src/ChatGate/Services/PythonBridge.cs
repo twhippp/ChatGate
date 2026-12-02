@@ -13,7 +13,6 @@ public class PythonBridge : IDisposable
     };
 
     private readonly ConcurrentDictionary<string, Process> _processes = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<Process, byte> _intentionalStops = new();
     private readonly List<Task> _pendingStops = [];
     private readonly object _stopLock = new();
 
@@ -75,17 +74,14 @@ public class PythonBridge : IDisposable
 
         process.Exited += (_, _) =>
         {
-            // A replaced process must not evict the one that replaced it.
+            // StopProcess unregisters the process first, so an exit that is still registered is a
+            // crash and gets a reconnect. A replaced process must not evict its successor.
             bool current = _processes.TryGetValue(platform, out var registered) && ReferenceEquals(registered, process);
             if (current) _processes.TryRemove(platform, out _);
 
-            bool intentional = _intentionalStops.TryRemove(process, out _);
-
             try { process.Dispose(); } catch { }
 
-            // A stop we asked for stays stopped; an unexpected exit still reconnects.
-            if (current && !intentional)
-                Disconnected?.Invoke(platform);
+            if (current) Disconnected?.Invoke(platform);
         };
 
         process.Start();
@@ -110,39 +106,38 @@ public class PythonBridge : IDisposable
     {
         if (!_processes.TryRemove(platform, out var process)) return;
 
-        // Mark before anything else: the exit handler must not schedule a reconnect.
-        _intentionalStops[process] = 0;
+        // Unregistering above is what stops the exit handler from reconnecting. The graceful
+        // disconnect is only delivered if it is sent before the process is forgotten, and the
+        // 2 s wait must not block the UI thread.
+        var stop = Task.Run(() => StopAndDispose(process));
 
-        var stop = Task.Run(() =>
+        lock (_stopLock)
         {
-            try
-            {
-                if (!process.HasExited)
-                {
-                    // The graceful disconnect is only delivered if it is sent before the
-                    // process is forgotten, which is why this no longer goes through
-                    // SendCommand (it looks the process up in the dictionary).
-                    string json = JsonSerializer.Serialize(new { cmd = "disconnect" }, JsonOpts);
-                    process.StandardInput.WriteLine(json);
-                    process.StandardInput.Flush();
-                }
+            _pendingStops.RemoveAll(t => t.IsCompleted);
+            _pendingStops.Add(stop);
+        }
+    }
 
-                if (!process.WaitForExit(2000))
-                    process.Kill(entireProcessTree: true);
-            }
-            catch { }
-            finally
-            {
-                _intentionalStops.TryRemove(process, out _);
-                try { process.Dispose(); } catch { }
-            }
-        });
-
-        lock (_stopLock) _pendingStops.Add(stop);
-        stop.ContinueWith(t =>
+    private static void StopAndDispose(Process process)
+    {
+        try
         {
-            lock (_stopLock) _pendingStops.Remove(t);
-        }, TaskScheduler.Default);
+            if (!process.HasExited)
+            {
+                process.StandardInput.WriteLine(JsonSerializer.Serialize(new { cmd = "disconnect" }, JsonOpts));
+                process.StandardInput.Flush();
+            }
+        }
+        catch { /* the sidecar is already gone */ }
+
+        try
+        {
+            if (!process.WaitForExit(2000))
+                process.Kill(entireProcessTree: true);
+        }
+        catch { }
+
+        try { process.Dispose(); } catch { }
     }
 
     private void SendCommand(string platform, object command)

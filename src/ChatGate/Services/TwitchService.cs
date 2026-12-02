@@ -46,7 +46,6 @@ public sealed partial class TwitchService : IDisposable
     private readonly string _channel;
     private double _threshold;
 
-    public double Threshold { get => _threshold; set => _threshold = value; }
     public bool SuppressRedeemHeuristics { get; set; }
     private Dictionary<string, string> _bypass;
     private FilterSettings _filters;
