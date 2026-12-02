@@ -1,10 +1,14 @@
+using System.Globalization;
+using System.Net;
 using System.Runtime.InteropServices;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using ChatGate.Models;
 
@@ -22,24 +26,19 @@ public class OverlayHost : IDisposable
         }
         catch { }
     }
+
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetLayeredWindowAttributes(IntPtr hwnd, uint crKey, byte bAlpha, uint dwFlags);
-
-    private const uint LWA_COLORKEY = 0x00000001;
-    private const uint LWA_ALPHA = 0x00000002;
-
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_LAYERED = 0x00080000;
     private const int WS_EX_TRANSPARENT = 0x00000020;
 
     private readonly Window _window;
-    private readonly WebView2 _webView;
+    private readonly WebView2CompositionControl _webView;
     private readonly Border _dragHandle;
 
     private int _nextMsgId;
@@ -60,7 +59,11 @@ public class OverlayHost : IDisposable
 
     public OverlayHost()
     {
-        _webView = new WebView2();
+        _webView = new WebView2CompositionControl
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            VerticalAlignment = VerticalAlignment.Stretch
+        };
 
         _dragHandle = new Border
         {
@@ -127,12 +130,32 @@ public class OverlayHost : IDisposable
     {
         try
         {
-            await _webView.EnsureCoreWebView2Async();
+            await _webView.EnsureCoreWebView2Async(null);
+
+            var core = _webView.CoreWebView2;
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.AreHostObjectsAllowed = false;
+            core.Settings.IsWebMessageEnabled = false;
+            core.Settings.AreDefaultScriptDialogsEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+            core.Settings.IsBuiltInErrorPageEnabled = false;
+
+            core.NewWindowRequested += (_, args) => args.Handled = true;
+            core.NavigationStarting += (_, args) =>
+            {
+                if (!IsInternalNavigation(args.Uri)) args.Cancel = true;
+            };
+            core.PermissionRequested += (_, args) =>
+                args.State = CoreWebView2PermissionState.Deny;
+
             MakeWebViewTransparent();
             _setHtml("");
         }
-        catch
+        catch (Exception ex)
         {
+            Log($"InitWebViewAsync EXCEPTION: {ex}");
         }
     }
 
@@ -140,20 +163,18 @@ public class OverlayHost : IDisposable
     {
         try
         {
-            var prop = _webView.GetType().GetProperty("CoreWebView2Controller",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance);
-            var ctrl = prop?.GetValue(_webView);
-            if (ctrl == null) return;
-
-            var bg = ctrl.GetType().GetProperty("BackgroundColor");
-            if (bg == null) return;
-
-            if (bg.PropertyType == typeof(System.Drawing.Color))
-                bg.SetValue(ctrl, System.Drawing.Color.Transparent);
-            else if (bg.PropertyType == typeof(System.Windows.Media.Color))
-                bg.SetValue(ctrl, System.Windows.Media.Colors.Transparent);
+            // The composition control renders through DirectComposition, so a transparent
+            // WPF background plus a transparent WebView background lets the game show through.
+            _webView.DefaultBackgroundColor = System.Drawing.Color.Transparent;
         }
-        catch { }
+        catch (Exception ex) { Log($"MakeWebViewTransparent EXCEPTION: {ex}"); }
+    }
+
+    private static bool IsInternalNavigation(string? uri)
+    {
+        if (string.IsNullOrEmpty(uri)) return false;
+        return uri.StartsWith("about:blank", StringComparison.OrdinalIgnoreCase) ||
+               uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void LoadBadges()
@@ -190,7 +211,7 @@ public class OverlayHost : IDisposable
         }
     }
 
-    private string GetBadgeHtml(char token, int size)
+    private static string GetBadgeHtml(char token, int size)
     {
         string key = char.ToLower(token).ToString();
         if (BadgeCache.TryGetValue(key, out string? b64))
@@ -222,14 +243,7 @@ public class OverlayHost : IDisposable
                 char c = char.ToLower(html[i + 1]);
                 if ((c == 'm' || c == 'v' || c == 's' || c == 'k' || c == 't') && html[i + 2] == ']')
                 {
-                    // We need an instance reference for GetBadgeHtml since BadgeCache is static
-                    // but we already made GetBadgeHtml an instance method — use a small trick:
-                    // Build inline since BadgeCache is static.
-                    string key = c.ToString();
-                    if (BadgeCache.TryGetValue(key, out string? b64))
-                        result.Append($"<img src='data:image/png;base64,{b64}' width='{size}' height='{size}' style='vertical-align:middle;'> ");
-                    else
-                        result.Append(GetBadgeFallback(c));
+                    result.Append(GetBadgeHtml(c, size));
                     i += 3;
                     continue;
                 }
@@ -244,33 +258,34 @@ public class OverlayHost : IDisposable
     {
         _htmlContent = html;
         int fs = _fontSize;
+        string alpha = _opacity.ToString("0.###", CultureInfo.InvariantCulture);
 
         string doc =
             "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n<style>\n" +
-            $"html, body {{ background-color: #000000; color: white; font-family: 'Segoe UI'; font-weight: bold; font-size: {fs}px; margin: 0; padding: 4px; height: 100%; overflow: hidden; }}\n" +
-            "div { margin-bottom: 2px; }\n" +
-            "#messages { padding-bottom: 8px; max-height: 100%; overflow-y: auto; -ms-overflow-style: none; scrollbar-width: none; }\n" +
-            "#messages::-webkit-scrollbar { width: 0px; height: 0px; display: none; }\n" +
-            "a { color: #4da6ff; }\n" +
-            "img { vertical-align: middle; }\n" +
+            $"* {{ box-sizing: border-box; }} html, body {{ width:100%; height:100%; background: transparent; color: #efeff1; font-family: 'Segoe UI', sans-serif; margin: 0; overflow: hidden; }}\n" +
+            $":root {{ --overlay-alpha: {alpha}; }}\n" +
+            "#chat { width:100%; height:100%; display:flex; flex-direction:column; background: rgba(14,14,16,var(--overlay-alpha)); }\n" +
+            $"#messages {{ flex: 1 1 auto; min-height: 0; padding: 8px 0; overflow-y: auto; -ms-overflow-style: none; scrollbar-width: none; font-size: {fs}px; font-weight: 400; }}\n" +
+            "#messages::-webkit-scrollbar { width: 0; height: 0; display: none; }\n" +
+            ".chat-line__message { position: relative; padding: 3px 8px; line-height: 1.45; overflow-wrap: anywhere; }\n" +
+            ".chat-line__message:hover { background: rgba(255,255,255,.04); } .chat-line__timestamp { color: #adadb8; font-size: .82em; margin-right: 5px; }\n" +
+            ".chat-line__message b { font-weight: 700; } .chat-line__message img { max-width: 2em; max-height: 2em; vertical-align: middle; }\n" +
+            "a { color: #a970ff; }\n" +
             "</style>\n</head>\n<body>\n" +
-            $"<div id=\"messages\">{html}</div>\n</body>\n</html>";
+            "<div id=\"chat\"><div id=\"messages\" role=\"log\" aria-label=\"Chat messages\">" +
+            html +
+            "</div></div>\n</body>\n</html>";
 
         if (_webView.CoreWebView2 != null)
-            _webView.NavigateToString(doc);
+            _webView.CoreWebView2.NavigateToString(doc);
     }
 
     private void AppendHtml(string html)
     {
         if (_webView.CoreWebView2 == null) return;
 
-        string escaped = html
-            .Replace("\\", "\\\\")
-            .Replace("'", "\\'")
-            .Replace("\r", "")
-            .Replace("\n", "\\n");
-
-        string js = $"(function(){{var m=document.getElementById('messages');if(m)m.insertAdjacentHTML('beforeend','{escaped}');}})();";
+        string literal = JsonSerializer.Serialize(html);
+        string js = $"(function(){{var m=document.getElementById('messages');if(m)m.insertAdjacentHTML('beforeend',{literal});}})();";
         try
         {
             _webView.CoreWebView2.ExecuteScriptAsync(js);
@@ -328,26 +343,26 @@ public class OverlayHost : IDisposable
         Log($"SetClickThrough({enabled})");
         try
         {
-        _clickThrough = enabled;
-        IntPtr hwnd = new WindowInteropHelper(_window).Handle;
-        Log($"  hwnd={hwnd}");
-        int style = GetWindowLong(hwnd, GWL_EXSTYLE);
+            _clickThrough = enabled;
+            IntPtr hwnd = new WindowInteropHelper(_window).Handle;
+            Log($"  hwnd={hwnd}");
+            int style = GetWindowLong(hwnd, GWL_EXSTYLE);
 
-        if (enabled)
-        {
-            _dragHandle.Visibility = Visibility.Collapsed;
-            SetWindowLong(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
-            if (_webView.CoreWebView2 != null)
-                _webView.CoreWebView2.ExecuteScriptAsync("document.body.style.pointerEvents='none';");
-        }
-        else
-        {
-            _dragHandle.Visibility = Visibility.Visible;
-            SetWindowLong(hwnd, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
-            if (_webView.CoreWebView2 != null)
-                _webView.CoreWebView2.ExecuteScriptAsync("document.body.style.pointerEvents='auto';");
-        }
-        Log("SetClickThrough: DONE");
+            if (enabled)
+            {
+                _dragHandle.Visibility = Visibility.Collapsed;
+                SetWindowLong(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED | WS_EX_TRANSPARENT);
+                if (_webView.CoreWebView2 != null)
+                    _webView.CoreWebView2.ExecuteScriptAsync("document.body.style.pointerEvents='none';");
+            }
+            else
+            {
+                _dragHandle.Visibility = Visibility.Visible;
+                SetWindowLong(hwnd, GWL_EXSTYLE, style & ~WS_EX_TRANSPARENT);
+                if (_webView.CoreWebView2 != null)
+                    _webView.CoreWebView2.ExecuteScriptAsync("document.body.style.pointerEvents='auto';");
+            }
+            Log("SetClickThrough: DONE");
         }
         catch (Exception ex) { Log($"SetClickThrough EXCEPTION: {ex}"); throw; }
     }
@@ -355,30 +370,27 @@ public class OverlayHost : IDisposable
     public void SetStyle(int fontSize, double opacity)
     {
         _fontSize = fontSize;
-        _opacity = opacity;
+        _opacity = Math.Clamp(opacity, 0.05, 1.0);
 
         try
         {
-            IntPtr hwnd = new WindowInteropHelper(_window).Handle;
-            GetWindowLong(hwnd, GWL_EXSTYLE);
-            SetWindowLong(hwnd, GWL_EXSTYLE, GetWindowLong(hwnd, GWL_EXSTYLE) | WS_EX_LAYERED);
-            byte alpha = (byte)Math.Round(opacity * 255);
-            SetLayeredWindowAttributes(hwnd, 0, alpha, LWA_ALPHA);
-        }
-        catch { }
-
-        try
-        {
-            _webView.CoreWebView2?.ExecuteScriptAsync($"document.body.style.fontSize='{fontSize}px';");
+            if (_webView.CoreWebView2 == null) return;
+            string alpha = _opacity.ToString("0.###", CultureInfo.InvariantCulture);
+            string js =
+                $"document.documentElement.style.setProperty('--overlay-alpha','{alpha}');" +
+                $"var m=document.getElementById('messages');if(m)m.style.fontSize='{fontSize}px';";
+            _webView.CoreWebView2.ExecuteScriptAsync(js);
         }
         catch { }
     }
 
     public void AddMessage(string html)
     {
+        html = OverlaySanitizer.Sanitize(html);
         html = ReplaceBadges(html, _fontSize);
         int msgId = Interlocked.Increment(ref _nextMsgId) - 1;
-        string wrapped = $"<div id=\"msg_{msgId}\">{html}</div>";
+        string timestamp = DateTime.Now.ToString("h:mm", CultureInfo.InvariantCulture);
+        string wrapped = $"<div id=\"msg_{msgId}\" class=\"chat-line__message\"><span class=\"chat-line__timestamp\">{timestamp}</span>{html}</div>";
         _htmlContent += wrapped;
         AppendHtml(wrapped);
         ScheduleScroll();
@@ -387,7 +399,9 @@ public class OverlayHost : IDisposable
     public void AddRedeem(string user, string reward, string cost)
     {
         int size = Math.Max(14, _fontSize + 2);
-        string pts = cost ?? "";
+        string safeUser = WebUtility.HtmlEncode(user);
+        string safeReward = WebUtility.HtmlEncode(reward);
+        string safeCost = WebUtility.HtmlEncode(cost ?? "");
         string svg = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">"
             + "<path d=\"M12 5v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Z\"></path>"
             + "<path fill-rule=\"evenodd\" d=\"M1 12C1 5.925 5.925 1 12 1s11 4.925 11 11-4.925 11-11 11S1 18.075 1 12Zm11 9a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z\" clip-rule=\"evenodd\"></path>"
@@ -398,9 +412,9 @@ public class OverlayHost : IDisposable
             "<div style=\"display:flex; align-items:center; gap:10px;\">" +
             $"<div style=\"width:36px;height:36px;flex:0 0 36px;\">{svg}</div>" +
             $"<div style=\"flex:1; color:#1b1b1b; font-size:{size}px; font-weight:700;\">" +
-            $"{user} <span style=\"font-weight:600;\">redeemed</span> <span style=\"color:#b35a00;\">{reward}</span>" +
+            $"{safeUser} <span style=\"font-weight:600;\">redeemed</span> <span style=\"color:#b35a00;\">{safeReward}</span>" +
             "</div>" +
-            $"<div style=\"flex:0 0 auto; font-weight:800; color:#b35a00; font-size:{size}px;\">{pts}</div>" +
+            $"<div style=\"flex:0 0 auto; font-weight:800; color:#b35a00; font-size:{size}px;\">{safeCost}</div>" +
             "</div></div>";
 
         _htmlContent += banner;
@@ -412,11 +426,11 @@ public class OverlayHost : IDisposable
     {
         if (_webView.CoreWebView2 == null) return;
 
-        string escaped = username.Replace("'", "\\'").Replace("\\", "\\\\");
+        string literal = JsonSerializer.Serialize(username);
         string js =
             "(function(){var msgs=document.querySelectorAll('#messages > div');" +
             "for(var i=0;i<msgs.length;i++){" +
-            $"if(msgs[i].innerText.indexOf('{escaped}')!==-1){{msgs[i].remove();}}" +
+            $"if(msgs[i].innerText.indexOf({literal})!==-1){{msgs[i].remove();}}" +
             "}})();";
         try
         {
@@ -438,8 +452,8 @@ public class OverlayHost : IDisposable
     {
         if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(description)) return;
 
-        string safeTitle = System.Net.WebUtility.HtmlEncode(title);
-        string safeDesc = System.Net.WebUtility.HtmlEncode(description);
+        string safeTitle = WebUtility.HtmlEncode(title);
+        string safeDesc = WebUtility.HtmlEncode(description);
 
         string preview =
             "<div style=\"margin-left: 20px; padding: 8px; background-color: rgba(100,100,100,0.3); border-left: 3px solid #888; font-size: 11px; margin-top: 4px;\">" +
