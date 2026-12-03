@@ -105,15 +105,23 @@ def _should_show(user, msg, filters, bypass_member, threshold, mps, is_follower)
     return True
 
 
+def stable_hue(user):
+    """FNV-1a, the hash the C# app uses; python's hash() is randomized per process."""
+    h = 2166136261
+    for ch in user:
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return h % 360
+
+
 def format_html(user, text):
     """Format a user message with the standard colour badge."""
-    color = f"hsl({abs(hash(user)) % 360}, 80%, 75%)"
+    color = f"hsl({stable_hue(user)}, 80%, 75%)"
     return f"{BADGE}<span style='color:{color}'><b>{user}</b></span>: {text}"
 
 
 def format_html_action(user, action_text):
     """Format an action (like, follow, share) with the standard colour badge."""
-    color = f"hsl({abs(hash(user)) % 360}, 80%, 75%)"
+    color = f"hsl({stable_hue(user)}, 80%, 75%)"
     return f"{BADGE}<span style='color:{color}'><b>{user}</b></span> {action_text}"
 
 

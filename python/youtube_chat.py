@@ -187,9 +187,17 @@ class ChatSession:
                 self._chat = None
 
 
+def _stable_hue(user: str) -> int:
+    """FNV-1a, the hash the C# app uses; python's hash() is randomized per process."""
+    h = 2166136261
+    for ch in user:
+        h = ((h ^ ord(ch)) * 16777619) & 0xFFFFFFFF
+    return h % 360
+
+
 def _format_message(user: str, msg: str) -> str:
     badge = "<span style='color:#FF0000;font-size:0.8em'>[YT]</span> "
-    color = f"hsl({abs(hash(user)) % 360}, 80%, 75%)"
+    color = f"hsl({_stable_hue(user)}, 80%, 75%)"
     return f"{badge}<span style='color:{color}'><b>{user}</b></span>: {msg}"
 
 

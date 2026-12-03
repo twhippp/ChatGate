@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Net.Security;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -10,9 +11,6 @@ namespace ChatGate.Services;
 public sealed partial class TwitchService : IDisposable
 {
     private static readonly HttpClient SharedHttp = new();
-    private static readonly string LogFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatGate", "debug.log");
-    private static readonly object LogLock = new();
 #if DEBUG
     private static readonly bool DiagnosticLogging = true; // Temporary: Debug-build announcement/CAP diagnosis.
 #else
@@ -22,13 +20,7 @@ public sealed partial class TwitchService : IDisposable
     private static void Log(string msg)
     {
         if (!DiagnosticLogging) return;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
-            lock (LogLock)
-                File.AppendAllText(LogFile, $"[{DateTime.Now:HH:mm:ss.fff}] [Twitch] {msg}\n");
-        }
-        catch { }
+        TwitchLog.Write("Twitch", msg);
     }
 
     private static bool IsCapLine(string rest)
@@ -54,7 +46,8 @@ public sealed partial class TwitchService : IDisposable
     private readonly object _lock = new();
     private readonly ConcurrentQueue<DateTime> _msgTimes = new();
     private TcpClient? _tcp;
-    private NetworkStream? _stream;
+    private SslStream? _stream;
+    private volatile bool _joined;
     private CancellationTokenSource _cts = new();
     private Thread? _ircThread;
     private Thread? _statsThread;
@@ -144,12 +137,6 @@ public sealed partial class TwitchService : IDisposable
         ["PagChomp"] = "3020396",
     };
 
-    private static readonly HashSet<string> QuestionWords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "who", "what", "when", "where", "why", "how", "is", "are", "am", "do", "does", "did",
-        "can", "could", "would", "will", "should", "which", "whom", "whose"
-    };
-
     private static readonly HashSet<string> LowValueExact = new(StringComparer.OrdinalIgnoreCase)
     {
         "lol", "lmao", "lmfao", "gg", "ggs", "ez", "pog", "pogchamp", "kekw", "omegalul",
@@ -193,6 +180,7 @@ public sealed partial class TwitchService : IDisposable
     {
         if (IsRunning) return;
         _cts = new CancellationTokenSource();
+        _joined = false;
         IsRunning = true;
         _ircThread = new Thread(IrcLoop) { IsBackground = true, Name = "TwitchIRC" };
         _ircThread.Start();
@@ -261,15 +249,22 @@ public sealed partial class TwitchService : IDisposable
         try
         {
             StatusChanged?.Invoke("Connecting...");
-            _tcp = new TcpClient("irc.chat.twitch.tv", 6667);
-            _stream = _tcp.GetStream();
+            _tcp = new TcpClient("irc.chat.twitch.tv", 6697);
+            var ssl = new SslStream(_tcp.GetStream(), leaveInnerStreamOpen: false);
+            ssl.AuthenticateAsClient("irc.chat.twitch.tv");
+            _stream = ssl;
 
             string nick = $"justinfan{Random.Shared.Next(10000, 99999)}";
             SendRaw("CAP REQ :twitch.tv/tags twitch.tv/commands\r\n");
             SendRaw($"NICK {nick}\r\n");
             SendRaw($"JOIN {_channel}\r\n");
-            Log($"Connected as {nick}; CAP tags/commands requested before NICK");
-            StatusChanged?.Invoke("Connected");
+            Log($"Sent CAP, NICK {nick} and JOIN {_channel} over TLS");
+
+            // Q6: the server's JOIN acknowledgement means connected, not the send.
+            using var joinTimeout = new System.Threading.Timer(_ =>
+            {
+                if (!_joined) StatusChanged?.Invoke("No JOIN acknowledgement from Twitch");
+            }, null, 10000, Timeout.Infinite);
 
             var buf = new StringBuilder();
             var readBuf = new byte[4096];
@@ -293,6 +288,13 @@ public sealed partial class TwitchService : IDisposable
                     string line = text.Substring(0, idx);
                     text = text.Substring(idx + 2);
                     if (line.Length == 0) continue;
+
+                    if (!_joined && line.Contains(" JOIN ", StringComparison.Ordinal))
+                    {
+                        _joined = true;
+                        Log("Twitch acknowledged JOIN");
+                        StatusChanged?.Invoke("Connected");
+                    }
 
                     if (line.StartsWith("PING", StringComparison.Ordinal))
                     {
@@ -326,7 +328,7 @@ public sealed partial class TwitchService : IDisposable
 
                     if (rest.Contains("USERNOTICE", StringComparison.Ordinal))
                     {
-                        Log($"USERNOTICE raw: {line}");
+                        Log($"USERNOTICE received (msg-id={tags.GetValueOrDefault("msg-id", "?")})");
                         HandleUserNotice(tags, rest);
                         continue;
                     }
@@ -449,7 +451,7 @@ public sealed partial class TwitchService : IDisposable
                     {
                         string color;
                         if (!tags.TryGetValue("color", out color) || string.IsNullOrEmpty(color))
-                            color = $"hsl({Math.Abs(user.GetHashCode()) % 360}, 80%, 75%)";
+                            color = ChatMessage.GetUserColor(user);
 
                         content = FormatTwitchEmotes(content);
                         if (isAction) content = $"<i>{content}</i>";
@@ -497,27 +499,10 @@ public sealed partial class TwitchService : IDisposable
         Dictionary<string, string> bypass = _bypass;
         double threshold = _threshold;
 
-        if (filters.UserBlacklist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
-            return false;
-        if (filters.UserWhitelist.Any(u => string.Equals(u, user, StringComparison.OrdinalIgnoreCase)))
-            return true;
-
-        string msgLower = msg.ToLowerInvariant();
-
-        foreach (string word in filters.AlwaysBlockWords)
-        {
-            if (msgLower.Contains(word.ToLowerInvariant())) return false;
-        }
-
         bool isFiltering = mps >= threshold;
 
-        if (isFiltering)
-        {
-            foreach (string word in filters.VolumeBlockWords)
-            {
-                if (msgLower.Contains(word.ToLowerInvariant())) return false;
-            }
-        }
+        MessageFilter.Decision decision = MessageFilter.CheckUserAndWords(user, msg, filters, isFiltering);
+        if (decision != MessageFilter.Decision.None) return decision == MessageFilter.Decision.Show;
 
         bool? roleResult = null;
         foreach (string role in roles)
@@ -531,16 +516,9 @@ public sealed partial class TwitchService : IDisposable
         if (roleResult == false) return false;
         if (!isFiltering) return true;
 
-        int minWords = filters.MinWords;
-        bool allowQuestions = filters.AllowQuestions;
-        var tokens = WordPattern.Matches(msgLower);
+        if (MessageFilter.AllowsQuestionOrLength(msg, filters)) return true;
 
-        if (allowQuestions && tokens.Count > 0 && (QuestionWords.Contains(tokens[0].Value) || msgLower.Contains('?')))
-            return true;
-        if (minWords > 0 && tokens.Count >= minWords)
-            return true;
-
-        return IsSubstantive(msgLower);
+        return IsSubstantive(msg.ToLowerInvariant());
     }
 
     private static bool IsSubstantive(string msgLower)
@@ -688,7 +666,7 @@ public sealed partial class TwitchService : IDisposable
         }
         catch { }
 
-        Log($"Unhandled USERNOTICE msg-id={msgId} content={content}");
+        Log($"Unhandled USERNOTICE msg-id={msgId}");
     }
 
     private static string FormatTwitchEmotes(string text)

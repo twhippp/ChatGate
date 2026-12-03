@@ -19,7 +19,7 @@ Both are marked **(untested)** because the code is written, reviewed and built, 
 - **C2** — all injected markup is filtered by an allowlist sanitizer (`OverlaySanitizer.cs`); a 16-case harness passed. **No malicious payload has been sent through a live chat connection into the running overlay.**
 - **C14** — device-code authorization, DPAPI token storage and EventSub subscriptions are implemented. **No authorization has been run against Twitch.**
 
-Four more commits landed on 2026-12-02/03, all untested in the same way: `122d1ee` (C3, C6, C12, C13), `983a516` (the review simplifications), `d89038a` (the opacity slider now fades chat text; the redeem banner is slimmer) and `df24ee4` (Q8 passes `Startup`, so the error handlers register). Uncommitted, the project file now links the repo-root `python\*.py` into `<output>\Python`, so the sidecars are where `PythonBridge` looks for them. The project rebuilds with **0 errors and 60 warnings**. Still untouched: **C4, C5, C8, C9, C10, C11**, most Priority-1 items, the installer, CI and docs.
+A Priority-1 batch landed on 2026-12-03: Q2, Q3, Q6, Q7, Q11 and Q18 in code, plus `MessageFilter` and the new `ChatGate.Tests` project, whose 11 tests pass. Four commits landed on 2026-12-02/03, all untested in the same way: `122d1ee` (C3, C6, C12, C13), `983a516` (the review simplifications), `d89038a` (the opacity slider now fades chat text; the redeem banner is slimmer) and `df24ee4` (Q8 passes `Startup`, so the error handlers register). The project file links the repo-root `python\*.py` into `<output>\Python`, so the sidecars are where `PythonBridge` looks for them. The project rebuilds with **0 errors and 60 warnings**. Still untouched: **C4, C5, C8, C9, C10, C11**, Q9/Q10/Q12-Q17, the installer, CI and docs.
 
 ## Verdict
 
@@ -80,7 +80,7 @@ What still needs a human: the C1/C2/C14 spike, a 10-minute Kick session (C3), a 
 | Live settings | `TwitchService.UpdateSettings` and `KickService.UpdateSettings` swap filters, bypass, event flags and threshold; `SaveSettings` pushes them through `ApplyLiveSettings`, including filter-bubble removals; each message snapshots the settings once | **Build/code-read** — no live edit observed |
 | Sidecar lifecycle | `StopProcess` sends `disconnect` before forgetting the process, finishes off the UI thread, marks the stop intentional, and no longer blocks 2 s; an `Exited` for a replaced process no longer evicts its successor; `Disconnected` carries the platform | **Build/code-read** |
 | Announcements | `USERNOTICE` `msg-id=announcement` parser (`TwitchService.cs:630`); CAP/raw logging added for Debug builds (`:17`); live `/announce` test pending | **Code-read/build** |
-| Twitch transport | `TcpClient("irc.chat.twitch.tv", 6667)` (`TwitchService.cs:255`) — plaintext | **Code-read** |
+| Twitch transport | `TcpClient("irc.chat.twitch.tv", 6697)` plus `SslStream` and default certificate validation | **Code-read**; a live `/announce` arrived over it on 2026-12-03 |
 | Settings collision | CamelCase JSON through Python `migrate_settings` reset `twitch_channel`, `always_block_words`, `dark_mode`; `mps`/`opacity` survived | **Run** |
 | Prerelease tag parsing | `[version]::TryParse("0.4.1-beta")` → `False`; `"0.4.1"` → `True` | **Run** |
 | Badge assets | Files are `[m].png`, `[v].png`, …; loader now maps those tokens | **Build/code-read** — not verified visually |
@@ -173,24 +173,24 @@ Twitch delivers channel-point redemptions only through EventSub, so IRC heuristi
 | ID | Finding | Status |
 | :-- | :--- | :--- |
 | **Q1** | Font-size slider did not affect messages | Fixed in code (`6c2ab92`): `#messages` size is templated and `SetStyle` sets it — unverified visually |
-| **Q2** | Per-user colours change every launch: `string.GetHashCode()` is randomized per process | Open — use a stable hash (FNV-1a) shared by Twitch and Kick |
-| **Q3** | Removing a filter bubble is not saved immediately; TTS nickname/blacklist maps stay stale | Open |
+| **Q2** | Per-user colours change every launch: `string.GetHashCode()` is randomized per process | Fixed in code (2026-12-03): FNV-1a in `ChatMessage.GetUserColor`, used by Twitch, Kick and both sidecar scripts; the test pins two hues — not seen on screen |
+| **Q3** | Removing a filter bubble is not saved immediately; TTS nickname/blacklist maps stay stale | Fixed in code (2026-12-03): `AddBubbleItem` now runs its callback too, so adding and removing both save and re-push — unverified |
 | **Q4** | Combined MPS is cosmetic, and stale values persist after disconnect | Open |
 | **Q5** | Kick parity: no emote images, no subscriber role, "Never" bypass ignored for question/min-word messages, API lookup has no fallback | Open — status-label debug text removed (2026-12-02) |
-| **Q6** | Twitch shows "Connected" immediately after `JOIN`, before the server acknowledges | Open — wait for `JOIN`/`366`, or time out with a clear error |
-| **Q7** | `debug.log` is unbounded and logs full message HTML | Open — rotate (5 MB × 3) and stop logging message bodies |
+| **Q6** | Twitch shows "Connected" immediately after `JOIN`, before the server acknowledges | Fixed in code (2026-12-03): "Connected" waits for the server's `JOIN` line, with a 10 s "No JOIN acknowledgement" timeout — unverified against Twitch |
+| **Q7** | `debug.log` is unbounded and logs full message HTML | Fixed in code (2026-12-03): `TwitchLog` rotates at 5 MB into `.1`-`.3`, every writer shares it, and neither the message HTML nor the raw `USERNOTICE` line is logged |
 | **Q8** | Global error handlers are never wired: `App.xaml` has `StartupUri` but no `Startup="Application_Startup"` | Fixed in code (2026-12-02): `Startup` is set and the log directory is created — no crash was triggered to confirm |
 | **Q9** | No single-instance guard: two overlays, two tray icons, competing saves | Open |
 | **Q10** | TTS reads event banners (subs/raids/bits) as if they were chat | Open |
-| **Q11** | `_htmlContent` retains deleted messages; a re-render would resurrect them | Open — remove from both the DOM and the stored HTML (`OverlayHost.cs:424`) |
+| **Q11** | `_htmlContent` retains deleted messages; a re-render would resurrect them | Fixed in code (2026-12-03): the stored HTML is an entry list and a deletion removes matching entries, so a rebuild cannot resurrect them — unverified |
 | **Q12** | No application manifest; mixed-DPI/multi-monitor placement can be wrong | Open |
 | **Q13** | Dead controls: link previews (never called), metrics (persisted only), emote progress (never raised), OBS (setting only) | Open |
 | **Q14** | Hotkey registration failure is silent | Open |
 | **Q15** | `CancellationTokenSource` is disposed while worker threads may still read it | Open |
 | **Q16** | Twitch emote cache grows without cleanup | Open |
 | **Q17** | Messages arriving during WebView2 initialization were discarded by a late `_setHtml("")` | Fixed in code with the overlay rewrite — unverified |
-| **Q18** | Twitch IRC uses plaintext port 6667 (`TwitchService.cs:255`) | Open — connect on 6697 with `SslStream`, validate the certificate, remove the plaintext path |
-| **Q19** | Announcements are parsed (`TwitchService.cs:630`) but unverified | Debug-build CAP/`USERNOTICE` logging added (`:17`); run one `/announce`, confirm `CAP ACK` and `msg-id=announcement`; if anonymous IRC does not deliver, use EventSub `channel.chat.notification` with `user:read:chat` |
+| **Q18** | Twitch IRC uses plaintext port 6667, so chat, tags and tokens crossed the network in the clear | Fixed in code (2026-12-03): port 6697 through `SslStream` with default certificate validation, and the plaintext path is gone; the 2026-12-03 `/announce` run connected through it |
+| **Q19** | Announcements are parsed (`TwitchService.cs:630`) but unverified | **Verified live** (2026-12-03): one `/announce` arrived on the overlay through the new 6697 `SslStream` transport |
 
 ### Link previews, if you implement them
 
@@ -202,7 +202,7 @@ TLS is covered in Q18; the rest is post-1.0: reconnect on Twitch `RECONNECT`, co
 
 ## Architecture and duplication
 
-- **One filter, not eight.** The filter logic exists in `TwitchService`, `KickService`, the two C#-facing Python scripts, and four legacy Python modules. They already diverge (Kick's bypass order; YouTube subscriber bypass). Extract a pure `MessageFilter` in C# with table-driven tests.
+- **One filter, not eight.** `TwitchService` and `KickService` now share `MessageFilter` (user and word rules, the question/min-word gate) with 11 tests in `ChatGate.Tests`; their role bypass order and Twitch's substantive check stay local. The two C#-facing Python scripts and four legacy Python modules still carry their own copies.
 - **One rate gate.** Combined vs separate MPS is currently a UI label. Create a shared `RateGate` that services report into and read from; reset a platform's samples on disconnect.
 - **One settings owner.** `AppSettings`, `MainWindow`, and each service hold copies. Introduce `RuntimeSettings` with change notification; every source gets `UpdateSettings` (C12).
 - **One source contract.** `TwitchService`, `KickService`, and `PythonBridge` expose different lifecycle and event shapes. Define `IChatSource` (`Start`/`Stop`/`UpdateSettings`; message/stats/status/disconnect events with a platform field). That fixes C5, C12, and C13 together.
@@ -213,7 +213,7 @@ TLS is covered in Q18; the rest is post-1.0: reconnect on Twitch `RECONNECT`, co
 
 - **XSS** is C2: mitigated at the boundary by the allowlist sanitizer; the architectural fix (structured IPC, escaping by default) is still Decision #8.
 - **WebView2 lockdown:** devtools, context menus, status bar, and browser accelerators off; navigation and new-window requests cancelled; host objects, web messages and dialogs disabled. Pin the `Microsoft.Web.WebView2` and `System.Speech` package versions — `1.0.*` and `8.*` are not reproducible builds.
-- **Twitch transport:** connect on 6697 with `SslStream` and certificate validation (Q18); 6667 is plaintext today.
+- **Twitch transport:** 6697 with `SslStream` and the platform certificate validation (Q18); the plaintext 6667 path is removed.
 - **Tokens:** the Twitch refresh token is DPAPI-protected and never leaves the machine; it must not be logged, and a 401 must lead to reauthorization rather than a retry loop.
 - **Updates:** verify a SHA-256 and, ideally, an Authenticode signature before executing the installer.
 - **Logs:** chat content is user data; bound retention and strip it from info-level logs. The temporary Debug-only CAP/`USERNOTICE` logging must not ship enabled.
@@ -245,7 +245,7 @@ Record pass/fail for each. The first three cover work that is already written.
 7. **C13:** disconnect YouTube/TikTok and confirm the app stays disconnected; kill the sidecar and confirm it reconnects.
 8. **C6:** right-click the tray icon; confirm Quit exists and exits cleanly.
 9. **C9:** install on a clean Windows 11 VM without WebView2 pre-installed; confirm the bootstrapper or a clear message.
-10. **Q19:** run one `/announce` with Show Announcements checked; inspect `%APPDATA%\ChatGate\debug.log` for `CAP ACK` and a raw `USERNOTICE` `msg-id=announcement`.
+10. **Q19:** ✅ run on 2026-12-03 — one `/announce` arrived on the overlay.
 
 ## Milestones
 
@@ -265,11 +265,13 @@ This is the full-scope track: **10 weeks**, or roughly **35–55 developer-days*
 - [x] C2 implemented — *live-payload confirmation pending*.
 - [x] C14 implemented — *live authorization pending*.
 - [ ] C3–C13 closed and verified on the published exe.
-- [ ] Priority-1 items closed, or explicitly accepted in the release notes.
+- [x] Priority-1 items closed in code (Q2/Q3/Q6/Q7/Q8/Q11/Q18) — *none verified live yet*.
+- [ ] Priority-1 items verified, or explicitly accepted in the release notes.
 - [ ] `dotnet build` clean; warnings reviewed; package versions pinned.
 - [ ] Clean Windows 10/11 VM install without **system** Python or .NET SDK, on Windows 10 2004+.
 - [ ] Declared platforms tested alone and together; 10-minute Kick with pong replies; 4-hour soak.
-- [ ] Twitch redeems (C14) and `/announce` (Q19) tested on the authorized broadcaster account; one banner per event; no duplicate after reconnect.
+- [x] `/announce` (Q19) arrived on 2026-12-03.
+- [ ] Twitch redeems (C14) tested on the authorized broadcaster account; one banner per event; no duplicate after reconnect.
 - [ ] Live settings (C12), sidecar disconnect/reconnect (C13), XSS payloads, link-preview SSRF (if enabled), and settings migration tested.
 - [ ] Installer versioned and signed if a certificate is available (Decision #4); SHA-256 published; update from `0.4.1-beta` verified; legacy `ChatGate_Setup.exe` asset still resolvable.
 - [ ] README, CHANGELOG, LICENSE, PRIVACY, SECURITY, NOTICE accurate and C#-specific.

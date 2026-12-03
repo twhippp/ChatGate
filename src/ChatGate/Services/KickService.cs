@@ -15,12 +15,6 @@ public sealed class KickService : IDisposable
     private const double ChatRateWindow = 5.0;
     private const string UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
     private static readonly Regex EmotePattern = new(@"\[emote:(\d+):([^\]]+)\]", RegexOptions.Compiled);
-    private static readonly Regex WordTokenPattern = new(@"\b\w+\b", RegexOptions.Compiled);
-    private static readonly HashSet<string> QuestionWords =
-    [
-        "who", "what", "when", "where", "why", "how",
-        "is", "are", "do", "does", "did", "can", "could", "would", "will", "should"
-    ];
 
     public event Action<string>? MessageReceived;
     public event Action<double, bool>? StatsUpdated;
@@ -314,36 +308,13 @@ public sealed class KickService : IDisposable
         var f = _filters;
         string bypassMember = _bypassMember;
         double threshold = _threshold;
-        var userLower = user.ToLowerInvariant();
-
-        if (f.UserBlacklist.Any(u => string.Equals(u, userLower, StringComparison.OrdinalIgnoreCase)))
-            return false;
-        if (f.UserWhitelist.Any(u => string.Equals(u, userLower, StringComparison.OrdinalIgnoreCase)))
-            return true;
-
-        var msgLower = msg.ToLowerInvariant();
-        foreach (var word in f.AlwaysBlockWords)
-        {
-            if (msgLower.Contains(word.ToLowerInvariant()))
-                return false;
-        }
 
         bool isFiltering = mps >= threshold;
 
-        if (isFiltering)
-        {
-            foreach (var word in f.VolumeBlockWords)
-            {
-                if (msgLower.Contains(word.ToLowerInvariant()))
-                    return false;
-            }
+        MessageFilter.Decision decision = MessageFilter.CheckUserAndWords(user, msg, f, isFiltering);
+        if (decision != MessageFilter.Decision.None) return decision == MessageFilter.Decision.Show;
 
-            var tokens = WordTokenPattern.Matches(msgLower).Select(m => m.Value).ToList();
-            if (f.AllowQuestions && tokens.Count > 0 && (QuestionWords.Contains(tokens[0]) || msgLower.Contains('?')))
-                return true;
-            if (f.MinWords > 0 && tokens.Count >= f.MinWords)
-                return true;
-        }
+        if (isFiltering && MessageFilter.AllowsQuestionOrLength(msg, f)) return true;
 
         if (isVerified)
         {
@@ -351,10 +322,7 @@ public sealed class KickService : IDisposable
             if (bypassMember == "Never") return false;
         }
 
-        if (isFiltering)
-            return false;
-
-        return true;
+        return !isFiltering;
     }
 
     public void Dispose()

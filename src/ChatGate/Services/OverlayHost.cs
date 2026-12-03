@@ -16,16 +16,7 @@ namespace ChatGate.Services;
 
 public class OverlayHost : IDisposable
 {
-    private static void Log(string msg)
-    {
-        try
-        {
-            string path = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatGate", "debug.log");
-            File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] [Overlay] {msg}\n");
-        }
-        catch { }
-    }
+    private static void Log(string msg) => TwitchLog.Write("Overlay", msg);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
@@ -42,7 +33,9 @@ public class OverlayHost : IDisposable
     private readonly Border _dragHandle;
 
     private int _nextMsgId;
-    private string _htmlContent = "";
+    // Stored one entry per message, not one string: a deleted message must not come
+    // back when the page is rebuilt from the stored HTML.
+    private readonly List<string> _entries = [];
     private int _fontSize = 14;
     private double _opacity = 0.5;
     private bool _clickThrough;
@@ -151,7 +144,7 @@ public class OverlayHost : IDisposable
                 args.State = CoreWebView2PermissionState.Deny;
 
             MakeWebViewTransparent();
-            _setHtml("");
+            _setHtml();
         }
         catch (Exception ex)
         {
@@ -254,9 +247,9 @@ public class OverlayHost : IDisposable
         return result.ToString();
     }
 
-    private void _setHtml(string html)
+    private void _setHtml()
     {
-        _htmlContent = html;
+        string html = string.Concat(_entries);
         int fs = _fontSize;
         string alpha = _opacity.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -292,7 +285,7 @@ public class OverlayHost : IDisposable
         }
         catch
         {
-            _setHtml(_htmlContent);
+            _setHtml();
         }
     }
 
@@ -302,7 +295,7 @@ public class OverlayHost : IDisposable
 
         if (_nextMsgId > 500)
         {
-            _htmlContent = "";
+            _entries.Clear();
             _nextMsgId = 0;
             try
             {
@@ -310,7 +303,7 @@ public class OverlayHost : IDisposable
             }
             catch
             {
-                _setHtml("");
+                _setHtml();
             }
             return;
         }
@@ -391,7 +384,7 @@ public class OverlayHost : IDisposable
         int msgId = Interlocked.Increment(ref _nextMsgId) - 1;
         string timestamp = DateTime.Now.ToString("h:mm", CultureInfo.InvariantCulture);
         string wrapped = $"<div id=\"msg_{msgId}\" class=\"chat-line__message\"><span class=\"chat-line__timestamp\">{timestamp}</span>{html}</div>";
-        _htmlContent += wrapped;
+        _entries.Add(wrapped);
         AppendHtml(wrapped);
         ScheduleScroll();
     }
@@ -417,7 +410,7 @@ public class OverlayHost : IDisposable
             $"<div style=\"flex:0 0 auto; font-weight:700; color:#b35a00; font-size:{size}px;\">{safeCost}</div>" +
             "</div></div>";
 
-        _htmlContent += banner;
+        _entries.Add(banner);
         AppendHtml(banner);
         ScheduleScroll();
     }
@@ -439,13 +432,16 @@ public class OverlayHost : IDisposable
         catch
         {
         }
+
+        // Keep the stored HTML in step with the DOM so a rebuild cannot resurrect them.
+        _entries.RemoveAll(e => WebUtility.HtmlDecode(e).Contains(username, StringComparison.Ordinal));
     }
 
     public void Clear()
     {
-        _htmlContent = "";
+        _entries.Clear();
         _nextMsgId = 0;
-        _setHtml("");
+        _setHtml();
     }
 
     public void InsertLinkPreview(string url, string title, string description)
@@ -460,7 +456,7 @@ public class OverlayHost : IDisposable
             $"<b>{safeTitle}</b><br/>{safeDesc}" +
             "</div>";
 
-        _htmlContent += preview;
+        _entries.Add(preview);
         AppendHtml(preview);
         ScheduleScroll();
     }

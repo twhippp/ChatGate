@@ -8,11 +8,17 @@ public class ChatMessage
     public string? Message { get; set; }
     public string? Color { get; set; }
 
+    // FNV-1a, not string.GetHashCode(): that one is randomized per process, so every
+    // launch gave the same user a different colour. Shared with the Python sidecars.
     public static string GetUserColor(string username)
     {
-        int hash = Math.Abs(username.GetHashCode());
-        int hue = hash % 360;
-        return $"hsl({hue}, 80%, 75%)";
+        uint hash = 2166136261;
+        foreach (char c in username)
+        {
+            hash ^= c;
+            hash *= 16777619;
+        }
+        return $"hsl({hash % 360}, 80%, 75%)";
     }
 }
 

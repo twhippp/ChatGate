@@ -17,13 +17,7 @@ public partial class MainWindow : Window
     private const string CurrentVersion = "1.0.0";
     private static readonly int[] ReconnectDelays = [5, 15, 30, 60, 120];
 
-    private static readonly string LogFile = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatGate", "debug.log");
-
-    private static void Log(string msg)
-    {
-        try { File.AppendAllText(LogFile, $"[{DateTime.Now:HH:mm:ss.fff}] {msg}\n"); } catch { }
-    }
+    private static void Log(string msg) => TwitchLog.Write("Main", msg);
 
     private readonly AppSettings _settings;
     private readonly OverlayHost _overlay;
@@ -413,7 +407,7 @@ public partial class MainWindow : Window
 
     private void OnMessageReceived(string html)
     {
-        Log($"OnMessageReceived: html={html}");
+        // Q7: the message body is not logged; chat HTML was unbounded and sensitive.
         Dispatcher.BeginInvoke(() =>
         {
             try
@@ -1267,6 +1261,9 @@ public partial class MainWindow : Window
             }
         };
         itemsControl.Items.Add(border);
+
+        // Adding is a settings change too: persist it and push it to the live connections.
+        onChanged?.Invoke();
     }
 
     private static Button CreateRemoveButton(ItemsControl itemsControl, List<string> list, string text, Action? onChanged)
