@@ -10,6 +10,7 @@ public partial class App : Application
         {
             string path = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ChatGate", "debug.log");
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] [App] {msg}\n");
         }
         catch { }
