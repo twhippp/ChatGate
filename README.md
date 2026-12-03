@@ -63,7 +63,13 @@ CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-late
 
 ## Installation
 
-Build the installer after publishing:
+Build and package in one step:
+
+```bat
+BuildInstaller-CSharp.bat
+```
+
+It publishes to `publish\` and writes the installer to `dist\ChatGate_Setup.exe`. By hand that is:
 
 ```bash
 dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
@@ -97,5 +103,6 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 - `src/ChatGate` — the C# app (`App.xaml`, `MainWindow.xaml`, `OverlayHost.cs`, the platform services, `SettingsService`, `UpdateService`)
 - `src/ChatGate.Tests` — tests for the pure services; it compiles those sources directly instead of referencing the WPF project
 - `installer/ChatGate-CSharp.nsi` — the installer for the C# app
+- `BuildInstaller-CSharp.bat` — publishes the app and builds that installer
 - `python/tiktok_chat.py` — the TikTok sidecar the C# app ships
 - `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human

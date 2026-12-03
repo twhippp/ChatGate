@@ -20,3 +20,18 @@ jobs:
 
       - name: Test
         run: dotnet test src/ChatGate.Tests/ChatGate.Tests.csproj -c Release
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+
+      - name: Publish
+        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+
+      - name: Build installer
+        run: makensis installer/ChatGate-CSharp.nsi
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: ChatGate_Setup
+          path: dist/ChatGate_Setup.exe

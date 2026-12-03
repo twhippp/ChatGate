@@ -5,20 +5,22 @@
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
-!include "x64.nsh"
 
 !define APP_NAME       "ChatGate"
-!define APP_VERSION    "1.0.0"
+!ifndef APP_VERSION
+  !define APP_VERSION  "1.0.0"
+!endif
 !define APP_PUBLISHER  "twhippp"
 !define APP_EXE        "ChatGate.exe"
 !define APP_URL        "https://github.com/twhippp/ChatGate"
 !define UNINSTALL_KEY  "Software\Microsoft\Windows\CurrentVersion\Uninstall\${APP_NAME}"
-; The WebView2 Evergreen Runtime as registered by its installer.
-!define WEBVIEW2_KEY   "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+; The WebView2 Evergreen Runtime, as registered in the 32-bit view either
+; machine-wide or per user.
+!define WEBVIEW2_CLIENT "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_LINK  "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
 Name              "${APP_NAME} ${APP_VERSION}"
-OutFile           "ChatGate_Setup.exe"
+OutFile           "..\dist\ChatGate_Setup.exe"
 Unicode           True
 RequestExecutionLevel user
 
@@ -40,9 +42,6 @@ InstallDirRegKey  HKCU "${UNINSTALL_KEY}" "InstallLocation"
 Function .onInit
     ; Upgrade: 0.4.1-beta and 1.0 both install into %LOCALAPPDATA%\ChatGate, and a
     ; running copy cannot be replaced.
-    ${If} ${RunningX64}
-        SetRegView 64
-    ${EndIf}
     nsExec::Exec 'taskkill /IM ${APP_EXE} /F'
     Pop $0
 FunctionEnd
@@ -70,8 +69,14 @@ SectionEnd
 ; WebView2 is a system runtime, so it is checked after the files land: a missing
 ; runtime is a clear message with the download link, never a silent no-op window.
 Section "WebView2 Runtime" SecWebView2
-    ReadRegStr $0 HKLM "${WEBVIEW2_KEY}" "pv"
+    ; The runtime registers under WOW6432Node, and it can be installed per user.
+    SetRegView 32
+    ReadRegStr $0 HKLM "${WEBVIEW2_CLIENT}" "pv"
+    ReadRegStr $1 HKCU "${WEBVIEW2_CLIENT}" "pv"
+    SetRegView lastused
+
     ${If} $0 == ""
+    ${AndIf} $1 == ""
         MessageBox MB_YESNO|MB_ICONQUESTION \
             "ChatGate needs the Microsoft Edge WebView2 Runtime, which is not installed.$\r$\n$\r$\nOpen the download page now?" \
             IDNO done
