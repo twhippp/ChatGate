@@ -21,24 +21,14 @@ public class PythonBridge : IDisposable
     public event Action<string, string>? StatusChanged;
     public event Action<string>? Disconnected;
 
-    public void StartYouTube(string handle, double threshold, string bypass, FilterSettings filters)
-    {
-        StartProcess("youtube", "youtube_chat.py", handle, threshold, bypass, filters);
-    }
-
     public void StartTikTok(string handle, double threshold, string bypass, FilterSettings filters)
     {
         StartProcess("tiktok", "tiktok_chat.py", handle, threshold, bypass, filters);
     }
 
-    public void StopYouTube() => StopProcess("youtube");
     public void StopTikTok() => StopProcess("tiktok");
 
-    public void StopAll()
-    {
-        StopProcess("youtube");
-        StopProcess("tiktok");
-    }
+    public void StopAll() => StopProcess("tiktok");
 
     private void StartProcess(string platform, string scriptName, string handle, double threshold, string bypass, FilterSettings filters)
     {

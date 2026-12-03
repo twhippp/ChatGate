@@ -34,6 +34,7 @@ public partial class MainWindow : Window
     private Task? _twitchRedeemsInitTask;
     private CancellationTokenSource? _twitchAuthCts;
     private KickService? _kick;
+    private YouTubeService? _yt;
 
     private bool _isDarkMode = true;
     private bool _overlayActive;
@@ -401,6 +402,7 @@ public partial class MainWindow : Window
         var filters = _settings.ToFilterSettings();
         _twitch?.UpdateSettings(_settings.Mps, BuildTwitchBypass(), filters, BuildTwitchEvents());
         _kick?.UpdateSettings(_settings.Mps, _settings.BypassKickVerified, filters);
+        _yt?.UpdateSettings(_settings.Mps, _settings.BypassYtMember, filters);
     }
 
     // ═══════════════ CENTRAL MESSAGE HANDLER (ALL PLATFORMS) ═══════════════
@@ -844,15 +846,20 @@ public partial class MainWindow : Window
 
     private void LaunchYt()
     {
-        _python.StopYouTube();
+        _yt?.Stop();
         var filters = _settings.ToFilterSettings();
-        _python.StartYouTube(_lastYtHandle, _settings.Mps, _settings.BypassYtMember, filters);
+        _yt = new YouTubeService(_lastYtHandle, _settings.Mps, _settings.BypassYtMember, filters);
+        _yt.MessageReceived += OnMessageReceived;
+        _yt.StatsUpdated += (mps, filtering) => UpdateStats("youtube", mps, filtering);
+        _yt.StatusChanged += s => Dispatcher.BeginInvoke(() => YoutubeStatusLabel.Text = s.ToUpper());
+        _yt.Disconnected += () => Dispatcher.BeginInvoke(OnYtDisconnected);
+        _yt.Start();
         YoutubeDisconnectBtn.IsEnabled = true;
     }
 
     private void YoutubeDisconnectBtn_Click(object sender, RoutedEventArgs e)
     {
-        _python.StopYouTube();
+        _yt?.Stop();
         YoutubeDisconnectBtn.IsEnabled = false;
         YoutubeStatusLabel.Text = "OFFLINE";
         YoutubeStatusLabel.Foreground = FindResource("TextSecondary") as Brush ?? Brushes.Gray;
@@ -1355,6 +1362,7 @@ public partial class MainWindow : Window
         _twitchEventSub?.Dispose();
         _twitchEventSub = null;
         _kick?.Stop();
+        _yt?.Stop();
         _python.StopAll();
         _tts.Stop();
     }

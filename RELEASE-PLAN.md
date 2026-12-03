@@ -138,13 +138,15 @@ Every platform still builds HTML by string concatenation, so the fix sits at the
 
 ### C4 — the YouTube/TikTok decision
 
-The bridge looks for `Python\youtube_chat.py` under `AppContext.BaseDirectory`. The csproj now links the repo-root `python\*.py` files into `Python\` in the output (2026-12-03; both scripts appear in `bin\Release\net10.0-windows10.0.19041.0\win-x64\Python` after a build, and the bridge's `connect` command matches the scripts' stdin protocol). It still shells out to a system `python`, which a clean machine does not have, and neither `pytchat` nor `TikTokLive` is installed.
+**YouTube is native now (2026-12-03), so C4 is down to TikTok.** `YouTubeService` resolves a handle to the live video, opens `live_chat?v=` for a continuation and polls `youtubei/v1/live_chat/get_live_chat`. Two facts shape the resolver: `/@handle/live` answers 200 whether or not a stream is live (only the live watch page carries `"isLive":true`; an offline channel still returns a page of other video ids), and `live_chat` has no continuation when chat is disabled. A console probe of the same source read real messages from `@LofiGirl` (4 messages in 40 s), reported `No live stream found` for `@MrBeast` and `@DailyDoseOfInternet`, and `Chat is disabled on this stream` for a live stream with chat off. `MainWindow` builds the service in `LaunchYt` instead of calling `PythonBridge.StartYouTube`; the bridge no longer starts or stops YouTube, and only `tiktok_chat.py` is copied next to the exe.
 
-Options for 1.0:
+TikTok still goes through `PythonBridge` → `python/tiktok_chat.py`, which shells out to a system `python` a clean machine does not have, with `TikTokLive` not installed. `python/youtube_chat.py` stays as the reference for the native port.
 
-- **Sidecar (recommended if YouTube/TikTok must ship in 1.0):** bundle a private Python runtime, the two scripts, and wheels; point the bridge at it; add ~100 MB to the installer. Change the scripts to emit structured events, not HTML and not pre-filtered content, so C# owns formatting and filtering.
-- **Beta/disabled:** ship 1.0 with Twitch and Kick native, hide YouTube/TikTok behind a clear "beta, requires Python" notice, and complete them in 1.1. This is a regression from `0.4.1-beta` and must be stated in the release notes.
-- **Native ports:** the cleanest long-term answer, but YouTube's live-chat protocol and TikTok's anti-bot surface make this a multi-week project, not a 1.0 task.
+Options for TikTok in 1.0:
+
+- **Sidecar (if TikTok must ship in 1.0):** bundle a private Python runtime, `tiktok_chat.py` and its wheels; point the bridge at it; add ~100 MB to the installer.
+- **Beta/disabled:** ship 1.0 with Twitch, Kick and YouTube native, and hide TikTok behind a clear "beta, requires Python" notice; the legacy README already labels it in development, so this regresses nothing else.
+- **Native port:** TikTok's signed WebSocket makes this a multi-week project, not a 1.0 task.
 
 Whichever route you choose, the bridge must fail loudly with a link to setup instructions when the runtime or dependency is missing. Today it silently does nothing.
 
@@ -280,8 +282,8 @@ This is the full-scope track: **10 weeks**, or roughly **35–55 developer-days*
 
 ## Decisions needed
 
-1. **YouTube/TikTok route:** bundled Python sidecar (recommended if they must ship in 1.0), beta/disabled, or native ports later. **Open.**
-2. **TikTok in 1.0?** If yes, label it beta and test on a live account; if no, hide it and move it to 1.1. **Open.**
+1. **YouTube/TikTok route:** YouTube is native in C# as of 2026-12-03 and reads live chat. TikTok is still bundled-sidecar vs beta/disabled vs a later native port. **TikTok open.**
+2. **TikTok in 1.0?** If yes, it needs the bundled runtime or a beta label and a live-account test; if no, hide it and move it to 1.1. **Open.**
 3. **Minimum OS:** resolved in practice to **Windows 10 2004 (19041)** by the composition control's SDK requirement. Reopen only if someone reworks the overlay to avoid the composition control.
 4. **Code-signing certificate:** available for 1.0, or ship with SmartScreen warnings and a published checksum? **Open.**
 5. **Licence:** MIT/Apache/proprietary for the C# app; add the matching `LICENSE` and third-party notices. **Open.**
@@ -300,8 +302,8 @@ This is the full-scope track: **10 weeks**, or roughly **35–55 developer-days*
 | Twitch mod deletion | Broken | **Must fix** | C11 |
 | Kick chat | Yes | **Must** | Fix reconnect loop first |
 | Kick emotes/roles | Partial | **Should** | Q5 |
-| YouTube | Native | **Must or Beta** | Decide route |
-| TikTok | Native (dev) | **Beta or Out** | Label clearly |
+| YouTube | Native Python | **Must** | Native C# source (2026-12-03); reads live chat, verifies only by console probe |
+| TikTok | Native (dev) | **Beta or Out** | Still the Python sidecar; needs a bundled runtime or a beta label |
 | Link previews | Yes (unsafe) | **Out for 1.0** | Remove the dead control |
 | TTS + nicknames/blacklist | Yes | **Must** | Fix removal persistence |
 | Tray with Quit | Yes | **Must** | C6 |
