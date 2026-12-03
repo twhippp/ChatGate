@@ -6,7 +6,7 @@
 
 ## Status at a glance
 
-Work is at commit `6c2ab92`; the working tree is clean apart from `.gitignore` and this untracked plan file. Two commits landed since the plan was first written:
+Work is at commit `df24ee4`; the working tree has `.gitignore`, `ChatGate.csproj` and this plan uncommitted. The first two commits landed before the plan had a status section:
 
 | Commit | Title | Scope |
 | :--- | :--- | :--- |
@@ -19,7 +19,7 @@ Both are marked **(untested)** because the code is written, reviewed and built, 
 - **C2** — all injected markup is filtered by an allowlist sanitizer (`OverlaySanitizer.cs`); a 16-case harness passed. **No malicious payload has been sent through a live chat connection into the running overlay.**
 - **C14** — device-code authorization, DPAPI token storage and EventSub subscriptions are implemented. **No authorization has been run against Twitch.**
 
-Since then, **C3, C6, C12 and C13** were fixed in code on 2026-12-02 (uncommitted) and the project rebuilds with **0 errors and 60 warnings**. Still untouched: **C4, C5, C8, C9, C10, C11**, most Priority-1 items, the installer, CI and docs.
+Four more commits landed on 2026-12-02/03, all untested in the same way: `122d1ee` (C3, C6, C12, C13), `983a516` (the review simplifications), `d89038a` (the opacity slider now fades chat text; the redeem banner is slimmer) and `df24ee4` (Q8 passes `Startup`, so the error handlers register). Uncommitted, the project file now links the repo-root `python\*.py` into `<output>\Python`, so the sidecars are where `PythonBridge` looks for them. The project rebuilds with **0 errors and 60 warnings**. Still untouched: **C4, C5, C8, C9, C10, C11**, most Priority-1 items, the installer, CI and docs.
 
 ## Verdict
 
@@ -138,7 +138,7 @@ Every platform still builds HTML by string concatenation, so the fix sits at the
 
 ### C4 — the YouTube/TikTok decision
 
-The bridge looks for `Python\youtube_chat.py` under `AppContext.BaseDirectory`. The csproj includes `Python\**\*`, but there is no `src/ChatGate/Python` directory — the scripts live in the repo-root `python/` folder — and the publish output confirms no `Python/` exists. It then shells out to a system `python`, which a clean machine does not have, and neither `pytchat` nor `TikTokLive` is installed.
+The bridge looks for `Python\youtube_chat.py` under `AppContext.BaseDirectory`. The csproj now links the repo-root `python\*.py` files into `Python\` in the output (2026-12-03; both scripts appear in `bin\Release\net10.0-windows10.0.19041.0\win-x64\Python` after a build, and the bridge's `connect` command matches the scripts' stdin protocol). It still shells out to a system `python`, which a clean machine does not have, and neither `pytchat` nor `TikTokLive` is installed.
 
 Options for 1.0:
 
@@ -339,7 +339,7 @@ This is the full-scope track: **10 weeks**, or roughly **35–55 developer-days*
 | Twitch transport | `TwitchService.cs:255` |
 | Announcements | `TwitchService.cs:630`; diagnostics at `:17` and the CAP/`USERNOTICE` branches |
 | Mod deletion | `TwitchService.cs:325, 340` |
-| Python bridge | `PythonBridge.cs:46, 184`; `ChatGate.csproj` `Python\**\*` include |
+| Python bridge | `PythonBridge.cs:46, 184`; `ChatGate.csproj` `..\..\python\*.py` link |
 | TikTok routing | `MainWindow.xaml.cs` bridge event wiring near the constructor |
 | Tray quit | `TrayIconService.cs` (`RightClicked`); `MainWindow.xaml.cs` (`ShowTrayMenu`, `QuitFromTray`, `OnClosing`) |
 | Updater | `UpdateService.cs:11-28, 40, 74` |
