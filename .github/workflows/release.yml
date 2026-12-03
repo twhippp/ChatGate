@@ -39,7 +39,7 @@ jobs:
         shell: pwsh
         run: |
           $hash = (Get-FileHash dist/ChatGate_Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  ChatGate_Setup.exe" | Set-Content dist/ChatGate_Setup.exe.sha256
+          "$hash  ChatGate_Setup.exe" | Set-Content -Encoding utf8NoBOM dist/ChatGate_Setup.exe.sha256
 
       # A draft, so a human publishes the release the updater will see.
       - name: Create draft release

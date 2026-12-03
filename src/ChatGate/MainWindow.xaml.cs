@@ -14,7 +14,10 @@ namespace ChatGate;
 
 public partial class MainWindow : Window
 {
-    private const string CurrentVersion = "1.0.0";
+    // The assembly version comes from <Version> in ChatGate.csproj, so the label
+    // cannot drift from the installer's default.
+    private static readonly string CurrentVersion =
+        System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.0.0";
     private static readonly int[] ReconnectDelays = [5, 15, 30, 60, 120];
 
     private static void Log(string msg) => TwitchLog.Write("Main", msg);

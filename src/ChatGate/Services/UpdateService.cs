@@ -18,33 +18,43 @@ public class UpdateService
             using var http = new HttpClient();
             http.DefaultRequestHeaders.Add("User-Agent", "ChatGate-Updater");
             string json = await http.GetStringAsync($"https://api.github.com/repos/{GitHubRepo}/releases");
-
-            var releases = JsonSerializer.Deserialize<List<GitHubRelease>>(json);
-            if (releases == null) return (null, null);
-
-            string? latestTag = null;
-            string? latestUrl = null;
-            foreach (var release in releases)
-            {
-                // A draft is not released: its tag exists, but its download answers 404.
-                if (release.Draft || string.IsNullOrEmpty(release.TagName)) continue;
-                if (!IsNewer(release.TagName, currentVersion)) continue;
-                if (latestTag != null && !IsNewer(release.TagName, latestTag)) continue;
-
-                latestTag = release.TagName;
-                latestUrl = release.Assets?
-                    .FirstOrDefault(asset => asset.Name == InstallerName)?.Url;
-            }
-
-            if (latestTag == null) return (null, null);
-
-            return (latestTag, latestUrl ??
-                $"https://github.com/{GitHubRepo}/releases/download/{latestTag}/{InstallerName}");
+            return PickUpdate(json, currentVersion);
         }
         catch
         {
             return (null, null);
         }
+    }
+
+    // GitHub sends draft and assets in lower case, so the options must ignore case.
+    private static readonly JsonSerializerOptions ReleaseJson = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
+    public static (string? Tag, string? Url) PickUpdate(string json, string currentVersion)
+    {
+        var releases = JsonSerializer.Deserialize<List<GitHubRelease>>(json, ReleaseJson);
+        if (releases == null) return (null, null);
+
+        string? latestTag = null;
+        string? latestUrl = null;
+        foreach (var release in releases)
+        {
+            // A draft is not released: its tag exists, but its download answers 404.
+            if (release.Draft || string.IsNullOrEmpty(release.TagName)) continue;
+            if (!IsNewer(release.TagName, currentVersion)) continue;
+            if (latestTag != null && !IsNewer(release.TagName, latestTag)) continue;
+
+            latestTag = release.TagName;
+            latestUrl = release.Assets?
+                .FirstOrDefault(asset => asset.Name == InstallerName)?.Url;
+        }
+
+        if (latestTag == null) return (null, null);
+
+        return (latestTag, latestUrl ??
+            $"https://github.com/{GitHubRepo}/releases/download/{latestTag}/{InstallerName}");
     }
 
     // Prereleases are releases too: 1.1.0-beta is newer than 0.9.0, while an installed

@@ -62,4 +62,57 @@ public class UpdateServiceTests
         Assert.Equal(digest, UpdateService.ShaHexFromLine(digest));
         Assert.Equal(digest, UpdateService.ShaHexFromLine($"  {digest}\r\n"));
     }
+
+    [Fact]
+    public void APublishedReleaseIsOffered()
+    {
+        const string json = """
+            [
+              {"tag_name":"0.9.0","draft":false,"assets":[
+                {"name":"ChatGate_Setup.exe","browser_download_url":"https://example.test/0.9.0/ChatGate_Setup.exe"}]}
+            ]
+            """;
+
+        var (tag, url) = UpdateService.PickUpdate(json, "0.8.0");
+
+        Assert.Equal("0.9.0", tag);
+        Assert.Equal("https://example.test/0.9.0/ChatGate_Setup.exe", url);
+    }
+
+    [Fact]
+    public void ADraftIsNotAnUpdate()
+    {
+        const string json = """[{"tag_name":"1.1.0","draft":true,"assets":[]}]""";
+
+        var (tag, url) = UpdateService.PickUpdate(json, "1.0.0");
+
+        Assert.Null(tag);
+        Assert.Null(url);
+    }
+
+    [Fact]
+    public void ANeededDraftLosesToAnOlderPublishedRelease()
+    {
+        const string json = """
+            [
+              {"tag_name":"1.1.0","draft":true,"assets":[]},
+              {"tag_name":"1.0.0","draft":false,"assets":[]},
+              {"tag_name":"0.9.0","draft":false,"assets":[]}
+            ]
+            """;
+
+        Assert.Equal("1.0.0", UpdateService.PickUpdate(json, "0.8.0").Tag);
+    }
+
+    [Fact]
+    public void AReleaseWithoutTheInstallerAssetUsesItsUrl()
+    {
+        const string json = """[{"tag_name":"1.1.0","draft":false,"assets":[]}]""";
+
+        var (tag, url) = UpdateService.PickUpdate(json, "1.0.0");
+
+        Assert.Equal("1.1.0", tag);
+        Assert.Equal(
+            "https://github.com/twhippp/ChatGate/releases/download/1.1.0/ChatGate_Setup.exe", url);
+    }
 }
