@@ -26,6 +26,8 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
     private readonly ConcurrentQueue<DateTime> _msgTimes = new();
     private CancellationTokenSource _cts = new();
     private bool _disposed;
+    private Thread? _chatThread;
+    private Thread? _statsThread;
 
     public bool IsRunning { get; private set; }
 
@@ -58,8 +60,10 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
         if (IsRunning) return;
         _cts = new CancellationTokenSource();
         IsRunning = true;
-        new Thread(StatsLoop) { IsBackground = true, Name = "YouTube-Stats" }.Start();
-        new Thread(Run) { IsBackground = true, Name = "YouTube-Chat" }.Start();
+        _statsThread = new Thread(StatsLoop) { IsBackground = true, Name = "YouTube-Stats" };
+        _statsThread.Start();
+        _chatThread = new Thread(Run) { IsBackground = true, Name = "YouTube-Chat" };
+        _chatThread.Start();
     }
 
     public void Stop()
@@ -352,6 +356,11 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
         if (_disposed) return;
         _disposed = true;
         Stop();
+
+        // Both loops still read the token, so wait for them to exit before disposing
+        // the source rather than throwing ObjectDisposedException at shutdown.
+        try { _chatThread?.Join(2000); } catch { }
+        try { _statsThread?.Join(2000); } catch { }
         _cts.Dispose();
         _http.Dispose();
     }

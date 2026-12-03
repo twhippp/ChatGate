@@ -9,6 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <ApplicationIcon>Resources\ChatGate.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ChatGate</AssemblyName>
     <RootNamespace>ChatGate</RootNamespace>
     <SelfContained>true</SelfContained>

@@ -20,6 +20,8 @@
     <Compile Include="..\ChatGate\Services\MessageFilter.cs" Link="MessageFilter.cs" />
     <Compile Include="..\ChatGate\Services\SettingsService.cs" Link="SettingsService.cs" />
     <Compile Include="..\ChatGate\Services\OverlaySanitizer.cs" Link="OverlaySanitizer.cs" />
+    <Compile Include="..\ChatGate\Services\IChatSource.cs" Link="IChatSource.cs" />
+    <Compile Include="..\ChatGate\Services\KickService.cs" Link="KickService.cs" />
     <Compile Include="..\ChatGate\Services\UpdateService.cs" Link="UpdateService.cs" />
   </ItemGroup>
 

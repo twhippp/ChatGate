@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Net.Http.Json;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -37,6 +36,8 @@ public sealed class KickService : IChatSource, IDisposable
     private int? _chatroomId;
     private WebSocket? _ws;
     private bool _disposed;
+    private Thread? _tickThread;
+    private Thread? _runThread;
 
     public KickService(string channel, double threshold, string bypassMember, FilterSettings filters)
     {
@@ -63,8 +64,10 @@ public sealed class KickService : IChatSource, IDisposable
     {
         if (IsRunning) return;
         IsRunning = true;
-        new Thread(TickLoop) { IsBackground = true, Name = "Kick-Tick" }.Start();
-        new Thread(Run) { IsBackground = true, Name = "Kick-WS" }.Start();
+        _tickThread = new Thread(TickLoop) { IsBackground = true, Name = "Kick-Tick" };
+        _tickThread.Start();
+        _runThread = new Thread(Run) { IsBackground = true, Name = "Kick-WS" };
+        _runThread.Start();
     }
 
     public void Stop()
@@ -127,10 +130,29 @@ public sealed class KickService : IChatSource, IDisposable
         try
         {
             using var resp = await _http.GetAsync($"https://kick.com/api/v2/channels/{channel}");
-            if (!resp.IsSuccessStatusCode) return null;
+            if (resp.IsSuccessStatusCode &&
+                JsonDocument.Parse(await resp.Content.ReadAsStringAsync()) is { } doc)
+            {
+                using (doc)
+                {
+                    if (doc.RootElement.TryGetProperty("chatroom", out var room) &&
+                        room.ValueKind == JsonValueKind.Object &&
+                        room.TryGetProperty("id", out var id) &&
+                        id.TryGetInt32(out int parsed))
+                        return parsed;
+                }
+            }
 
-            var json = await resp.Content.ReadFromJsonAsync<JsonElement>();
-            return json.GetProperty("chatroom").GetProperty("id").GetInt32();
+            // A channel payload can arrive without its chatroom, so the chatroom endpoint
+            // is the fallback that still answers with the id.
+            using var fallback = await _http.GetAsync($"https://kick.com/api/v2/channels/{channel}/chatroom");
+            if (!fallback.IsSuccessStatusCode) return null;
+
+            using var fallbackDoc = JsonDocument.Parse(await fallback.Content.ReadAsStringAsync());
+            return fallbackDoc.RootElement.TryGetProperty("id", out var roomId) &&
+                   roomId.TryGetInt32(out int value)
+                ? value
+                : null;
         }
         catch
         {
@@ -282,7 +304,7 @@ public sealed class KickService : IChatSource, IDisposable
             var content = msgData.TryGetProperty("content", out var c) ? c.GetString() ?? "" : "";
             var isVerified = sender.ValueKind == JsonValueKind.Object && sender.TryGetProperty("is_verified", out var v) && v.GetBoolean();
 
-            content = EmotePattern.Replace(content, m => $":{m.Groups[2].Value}:");
+            content = FormatEmotes(content);
 
             if (string.IsNullOrEmpty(content)) return;
 
@@ -292,8 +314,11 @@ public sealed class KickService : IChatSource, IDisposable
             if (!ShouldShow(user, content, isVerified, mps)) return;
 
             string color = ChatMessage.GetUserColor(user);
+            string subscriber = IsSubscriber(sender)
+                ? "<span style='background-color:#00D08422;border-left:3px solid #00D084;padding:0 4px;margin-right:4px;'>SUB</span> "
+                : "";
             var html = $"""
-                <span style='color:#00D084;font-weight:bold'>[KICK]</span> <span style='color:{color}'><b>{user}</b></span>: {content}
+                <span style='color:#00D084;font-weight:bold'>[KICK]</span> {subscriber}<span style='color:{color}'><b>{user}</b></span>: {content}
                 """;
             MessageReceived?.Invoke(html);
         }
@@ -316,15 +341,43 @@ public sealed class KickService : IChatSource, IDisposable
         MessageFilter.Decision decision = MessageFilter.CheckUserAndWords(user, msg, f, isFiltering);
         if (decision != MessageFilter.Decision.None) return decision == MessageFilter.Decision.Show;
 
-        if (isFiltering && MessageFilter.AllowsQuestionOrLength(msg, f)) return true;
-
+        // A member set to Never (or Always) decides before the question and length
+        // exceptions, the way Twitch does it, so ":)" from a Never member stays hidden.
         if (isVerified)
         {
             if (bypassMember == "Always") return true;
             if (bypassMember == "Never") return false;
         }
 
+        if (isFiltering && MessageFilter.AllowsQuestionOrLength(msg, f)) return true;
         return !isFiltering;
+    }
+
+    /// <summary>Kick sends emotes as [emote:id:name]; the overlay shows the image.</summary>
+    internal static string FormatEmotes(string content) =>
+        EmotePattern.Replace(content, m =>
+            $"<img src='https://files.kick.com/emotes/{m.Groups[1].Value}/fullsize' " +
+            $"alt='{System.Net.WebUtility.HtmlEncode(m.Groups[2].Value)}' width='24' height='24' " +
+            "style='vertical-align:middle;'> ");
+
+    // Kick puts the channel's subscriber badge in the sender's identity.
+    internal static bool IsSubscriber(JsonElement sender)
+    {
+        if (sender.ValueKind != JsonValueKind.Object) return false;
+        if (!sender.TryGetProperty("identity", out var identity) ||
+            identity.ValueKind != JsonValueKind.Object) return false;
+        if (!identity.TryGetProperty("badges", out var badges) ||
+            badges.ValueKind != JsonValueKind.Array) return false;
+
+        foreach (JsonElement badge in badges.EnumerateArray())
+        {
+            if (badge.ValueKind == JsonValueKind.Object &&
+                badge.TryGetProperty("type", out var type) &&
+                string.Equals(type.GetString(), "subscriber", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     public void Dispose()
@@ -332,6 +385,10 @@ public sealed class KickService : IChatSource, IDisposable
         if (_disposed) return;
         _disposed = true;
         _cts.Cancel();
+
+        // Both workers still read the token, so let them exit before disposing it.
+        try { _tickThread?.Join(2000); } catch { }
+        try { _runThread?.Join(2000); } catch { }
         try { _ws?.Dispose(); } catch { }
         _http.Dispose();
         _cts.Dispose();

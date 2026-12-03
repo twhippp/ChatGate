@@ -214,6 +214,11 @@ public sealed partial class TwitchService : IChatSource, IDisposable
     public void Dispose()
     {
         Stop();
+
+        // The IRC and stats loops still read the token, so let both exit before the
+        // source is disposed rather than throwing ObjectDisposedException at shutdown.
+        try { _ircThread?.Join(2000); } catch { }
+        try { _statsThread?.Join(2000); } catch { }
         _cts.Dispose();
     }
 

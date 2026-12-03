@@ -1,5 +1,26 @@
 # ChatGate Changelog
 
+## v1.0 — the C# app
+
+ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The Python app stays in the repository for current users and keeps its own `settings.json`.
+
+### New
+- **Native Twitch, Kick and YouTube:** no Python for those platforms; TikTok keeps a sidecar and is labelled beta
+- **Composition overlay:** a transparent `WebView2CompositionControl` page, with an allowlist sanitizer between chat and the overlay
+- **Single instance and per-monitor DPI:** a second launch explains itself, and the overlay follows each monitor's real scale
+- **C# installer:** `installer/ChatGate-CSharp.nsi`, upgrading over a 0.4.1-beta install and checking the WebView2 runtime
+- **Settings migration:** reads a legacy `settings.json` in either the snake_case or the camelCase shape, then keeps `chatgate.json`
+- **Verified updates:** prerelease-aware version comparison, and a SHA-256 check on the downloaded installer
+- **Single-message deletes:** a moderator's delete removes that one line, while a timeout or ban clears the user's lines
+
+### Fixed
+- Link previews are removed (the code no longer fetched them)
+- TTS no longer reads sub, raid, bits or redeem banners
+- Combined chat speed reads live sources only, so a disconnected platform cannot hold the gate closed
+- The overlay names a hotkey that another app has taken instead of failing silently
+- The Twitch emote cache is bounded
+- `CancellationTokenSource` is disposed only after Twitch, Kick and YouTube workers exit
+
 ## v1.0 (ongoing)
 
 ### New Features

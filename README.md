@@ -1,151 +1,101 @@
 # ChatGate
 
-**Dynamic Transparent Overlay & Smart Filter for Twitch, YouTube, Kick & TikTok**
+**Dynamic transparent overlay & smart filter for Twitch, YouTube, Kick & TikTok**
 
-ChatGate is a high-performance, multi-platform live chat monitor designed for streamers. It features a transparent, click-through overlay that sits directly over your games, paired with a powerful controller to filter out spam and low-value messages in real-time. Supports Twitch, YouTube, Kick, and TikTok Live simultaneously.
+ChatGate is a Windows live-chat overlay for streamers. A transparent window sits over the game, and a controller window filters out spam and low-value messages in real time. Twitch, YouTube and Kick are read natively; TikTok is still a Python sidecar.
 
 ## Platform Status
 
 | Platform | Status | Notes |
 | :--- | :--- | :--- |
-| **Twitch** | ✅ Stable | Fully implemented and tested |
-| **YouTube** | ✅ Stable | Fully implemented and tested |
-| **Kick** | ✅ Stable | Fully implemented and tested |
-| **TikTok** | 🔧 In Development/not publicly available | Basic support available, API reliability pending | 
+| **Twitch** | Stable | IRC over `SslStream`, anonymous. Channel-point redeems need a broadcaster authorization |
+| **YouTube** | Stable | Resolves `@handle/live` and polls the public live chat |
+| **Kick** | Stable | Pusher channel, anonymous, reconnects on drop |
+| **TikTok** | Beta | Needs Python and the bundled `python/tiktok_chat.py`; the API is unreliable |
 
-## Key Features
+The Twitch, Kick and YouTube integrations are unofficial: they read public chat, and those services can change or block them without notice.
 
-- **Dual-Window Architecture**: A dedicated **Controller** for settings and an **Overlay** for the game.
-- **Click-Through Overlay**: The chat stays on top of your game but doesn't intercept mouse clicks.
-- **Smart Logic Gate**: Automatically activates filters only when chat speed (MPS) exceeds your threshold.
-- **Multi-Platform**: Connect to **Twitch**, **YouTube**, **Kick**, and **TikTok** simultaneously — messages from all feed into a single unified overlay.
-- **Platform Badges**: Each message shows a platform icon so you always know where it came from.
-- **Advanced Filtering**: Filter by user whitelist/blacklist, always-block words, and high-volume block words for spam control.
-- **Role Bypass**: Ensure Mod, VIP, Sub, YouTube Members, YouTube Subscribers, Kick Verified, and TikTok Followers messages always break through with granular 3-state controls (Always / Normal / Never).
-- **Disconnect Button**: Quickly stop any platform connection without closing the app or disconnecting other platforms.
-- **Link Previews**: Automatically fetches and displays metadata (title, description) for URLs shared in chat.
-- **Moderator Sync** (Twitch): Automatically removes messages when Twitch mods delete them in real-time.
-- **Customizable Appearance**: Real-time sliders for background opacity, window width, and font scaling.
-- **Dark & Light Theme**: Toggle between themes from the controller.
-- **No-Auth Connection**: Connects anonymously. No login required for Twitch or Kick.
-- **Global Hotkey**: Press `Ctrl+Shift+O` to instantly toggle the overlay visibility while in-game.
-- **Auto-Reconnect**: Automatically reconnects with exponential backoff if any platform drops.
-- **OBS Plugin**: Optional plugin script that auto-launches ChatGate when you open OBS.
-- **System Tray**: Minimize to the system tray to keep things clean while streaming.
-- **Update Checker**: Automatically checks GitHub for newer releases on startup.
+## Requirements
+
+- Windows 10 version 2004 (build 19041) or Windows 11 — the overlay depends on the WebView2 composition control
+- The **Microsoft Edge WebView2 Runtime** (the installer offers the download if it is missing)
+- The app is published self-contained, so a .NET runtime is not needed
+
+## Build and run
+
+```bash
+dotnet build src/ChatGate/ChatGate.csproj -c Release
+```
+
+Run `ChatGate.exe` from `src/ChatGate/bin/Release/net10.0-windows10.0.19041.0/win-x64/`. For a single-file build:
+
+```bash
+dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+```
+
+Tests cover the filter, the updater, settings migration, the overlay sanitizer and Kick's formatting:
+
+```bash
+dotnet test src/ChatGate.Tests/ChatGate.Tests.csproj -c Release
+```
+
+CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-latest`.
+
+## Features
+
+- **Transparent overlay:** a `WebView2CompositionControl` page with no background, so game pixels show through and only the chat panel is painted
+- **Smart filter gate:** `MessageFilter` opens only when chat speed crosses your messages-per-second threshold
+- **Filtering:** user whitelist and blacklist, always-block words, high-volume block words, minimum words, question exceptions
+- **Role bypass:** Mod, VIP, Sub, YouTube member, Kick verified and TikTok follower each get Always / Normal / Never
+- **One overlay:** Twitch, Kick and YouTube feed one unified overlay, each line tagged with its platform symbol
+- **Platform badges:** SVG badges for Twitch, YouTube, Kick and TikTok, with local PNG fallbacks
+- **Emotes:** Twitch and Kick emote images from their CDNs, cached and bounded
+- **Announcements and events:** subs, raids, bits, gifts, watch streaks and channel-point redeems as banners
+- **Moderator sync:** a deleted Twitch message or a timeout removes the matching line from the overlay
+- **TTS:** speaks only chat, skips event banners, has per-user nicknames and a TTS-only blacklist
+- **MPS readout:** the header shows messages per second and turns when the gate opens
+- **Customizable appearance:** opacity, width, font size, dark and light theme, overlay position, per-user colours
+- **Global hotkey:** `Ctrl+Shift+O` toggles the overlay; if another app owns the hotkey the header says so
+- **Tray:** minimise to the tray, right-click to restore, quit or check for updates
+- **Single instance:** a second launch tells you ChatGate is already running
+- **Auto-reconnect:** each platform reconnects on its own; a channel that is not live stays offline with a message
+- **Updates:** checks GitHub releases on startup, accepts prereleases, and verifies the installer's SHA-256 before running it
 
 ## Installation
 
-1. **Download**: Grab the latest `ChatGate_Setup.exe` from the [Releases](https://github.com/twhippp/ChatGate/releases) page.
-2. **Run the Installer**: Double-click `ChatGate_Setup.exe` and follow the installation wizard.
-3. **Launch**: Once installed, run ChatGate from your Start menu or desktop shortcut. It will create a `settings.json` file in `%APPDATA%\ChatGate\` to store your preferences and overlay position. No Python installation required.
+Build the installer after publishing:
 
-## Usage
-
-### 🎥 Auto-Launch with OBS
-
-ChatGate includes an OBS Studio plugin that automatically launches ChatGate whenever you start OBS. The plugin is automatically installed and enabled during setup—no configuration needed!
-
-**That's it!** Simply install ChatGate and launch OBS. ChatGate will start automatically every time.
-
-If you ever want to disable it, you can disable or remove the plugin from OBS (**Tools** → **Scripts** → disable `obs-chatgate-launcher`).
-
-### Connecting
-
-- **Twitch**: Enter a channel name on the Twitch tab and click **Connect**.
-- **YouTube**: Enter a `@handle`, full stream URL, or video ID on the YouTube tab and click **Connect**.
-- **Kick**: Enter a channel name on the Kick tab and click **Connect**.
-- **TikTok**: Enter a `@handle` on the TikTok tab and click **Connect**.
-- Multiple platforms can be connected simultaneously.
-- Use the **Disconnect** button to stop any platform without closing the app.
-
-### Positioning the Overlay
-
-1. Click **Unlock Overlay to Move**.
-2. A handle will appear on the overlay — drag it to your preferred location.
-3. Click **Lock Position** to make it click-through again and hide the handle.
-
-### Filtering
-
-Adjust the **MPS Limit**. When chat moves faster than this threshold (Messages Per Second), the gate closes and low-effort messages get filtered out — short replies, emote spam, and common phrases like "lol" or "gg". Substantive messages like questions and unique comments still come through. Role Bypass ensures Mods, VIPs, Subs, YouTube Members, and YouTube Subscribers always get through regardless of chat speed.
-
-### Visibility & Hotkey
-
-Use the **Opacity** slider to blend the chat into your game's UI. Press `Ctrl+Shift+O` at any time — even while in a game — to show or hide the overlay.
-
-> ⚠ **Important**: Your game must be running in **Borderless Windowed** mode for the overlay to appear on top of it. True exclusive fullscreen gives the game complete control of the display, preventing any overlay from rendering. This is a Windows limitation that affects all overlay tools including OBS. Most modern games support borderless windowed in their video settings, and it's the recommended mode for streaming in general.
-
-## Controls
-
-| Action | Control |
-| :--- | :--- |
-| **Toggle Overlay** | `Ctrl + Shift + O` |
-| **Move Chat Window** | Unlock via Controller → Drag Handle |
-| **Adjust Opacity** | Opacity Slider in Controller |
-| **Switch Theme** | Theme button in Controller |
-| **Minimize to Tray** | Close button (if "Minimize to tray on close" is checked) |
-| **Launch with OBS** | ChatGate will launch when you launch OBS
-
-## For Developers
-
-### Requirements
-
-Python dependencies are managed via a virtual environment. [uv](https://github.com/astral-sh/uv) is recommended:
-
-```powershell
-uv venv
-uv pip install -r requirements.txt
+```bash
+dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+makensis installer/ChatGate-CSharp.nsi
 ```
 
-If you prefer standard pip with an existing Python installation:
+`ChatGate_Setup.exe` installs into `%LOCALAPPDATA%\ChatGate`, kills a running copy when upgrading, creates Start-menu and desktop shortcuts, and keeps `%APPDATA%\ChatGate` on uninstall.
 
-```powershell
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements.txt
-```
+## Connecting
 
-### Running from Source
+- **Twitch:** enter a channel name on the Twitch tab and click **Connect**. No login.
+- **YouTube:** enter `@handle`, a full stream URL, or a video ID.
+- **Kick:** enter a channel name.
+- **TikTok:** enter `@handle` (needs Python installed).
+- Several platforms can be connected at once; **Disconnect** stops one without closing the app.
 
-```powershell
-.venv\Scripts\python.exe main.py
-```
+## Settings
 
-### Building the EXE
+Settings live in `%APPDATA%\ChatGate\chatgate.json`. On first launch the app also reads a legacy `settings.json` — snake_case from the 0.4.1-beta Python app or camelCase from an earlier C# build — migrates it, and leaves that file untouched so the legacy app keeps working.
 
-A `CreateEXE.bat` file is included for convenience. Just double-click it or run:
+## Updates
 
-```powershell
-CreateEXE.bat
-```
+The app asks GitHub for the latest release and installs it when it is newer, prereleases included. The downloaded `ChatGate_Setup.exe` is only run when its published SHA-256 matches.
 
-This runs the full PyInstaller command with all the correct flags. The output exe will be in the `dist/` folder.
+## The 0.4.1-beta Python app
 
-To run the command manually:
+`main.py` and its `twitch.py`, `kick.py`, `youtube.py`, `tiktok.py` and `overlay.py` are the 0.4.1-beta Python app and stay in the repository for current users. The C# app in `src/ChatGate` is the 1.0 line; `ChatGate.nsi` still builds the Python installer. The C# app copies only `python/tiktok_chat.py` next to its exe.
 
-```powershell
-python -m PyInstaller --onefile --windowed --name ChatGate --icon=ChatGate.ico --add-data "ChatGate.ico;." --hidden-import pytchat --hidden-import PyQt5.QtSvg main.py
-```
+## Repository layout
 
-### Project Structure
-
-```
-ChatGate/
-├── main.py          # Main controller window and IRC/YouTube threads
-├── overlay.py       # Transparent click-through overlay window
-├── ChatGate.ico     # Application icon
-├── CreateEXE.bat    # One-click build script for the Windows exe
-├── requirements.txt # Python dependencies
-└── settings.json    # Auto-generated user settings (do not commit)
-```
-
-## Notes
-
-- **Anonymous Twitch Mode**: ChatGate connects via `justinfan`, so it cannot send messages or view Sub-Only chat if the streamer has strict privacy settings enabled.
-- **YouTube**: The channel must be currently live — pytchat cannot read VOD or offline chat.
-- **Auto-Launch with OBS**: ChatGate automatically registers itself to start when OBS Studio launches. Use the "Launch with OBS" checkbox in the controller to enable/disable this.
-- **Platform Support**: Optimized for Windows
-
-## Contributing
-
-Got an idea for a better filter or a new feature? Feel free to open an issue or submit a pull request!
+- `src/ChatGate` — the C# app (`App.xaml`, `MainWindow.xaml`, `OverlayHost.cs`, the platform services, `SettingsService`, `UpdateService`)
+- `src/ChatGate.Tests` — tests for the pure services; it compiles those sources directly instead of referencing the WPF project
+- `installer/ChatGate-CSharp.nsi` — the installer for the C# app
+- `python/tiktok_chat.py` — the TikTok sidecar the C# app ships
+- `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human
