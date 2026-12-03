@@ -10,7 +10,7 @@ ChatGate is a Windows live-chat overlay for streamers. A transparent window sits
 | :--- | :--- | :--- |
 | **Twitch** | Stable | IRC over `SslStream`, anonymous. Channel-point redeems need a broadcaster authorization |
 | **YouTube** | Stable | Resolves `@handle/live` and polls the public live chat |
-| **Kick** | Stable | Pusher channel, anonymous, reconnects on drop |
+| **Kick** | Broken | Kick replaced its Pusher transport with a token websocket (`wss://websockets.kick.com/viewer/v1/connect`), so the Kick tab only reports `KICK ERROR` until C15 in `RELEASE-PLAN.md` is done |
 | **TikTok** | Beta | Needs Python and the bundled `python/tiktok_chat.py`; the API is unreliable |
 
 The Twitch, Kick and YouTube integrations are unofficial: they read public chat, and those services can change or block them without notice.
@@ -47,18 +47,18 @@ CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-late
 - **Smart filter gate:** `MessageFilter` opens only when chat speed crosses your messages-per-second threshold
 - **Filtering:** user whitelist and blacklist, always-block words, high-volume block words, minimum words, question exceptions
 - **Role bypass:** Mod, VIP, Sub, YouTube member, Kick verified and TikTok follower each get Always / Normal / Never
-- **One overlay:** Twitch, Kick and YouTube feed one unified overlay, each line tagged with its platform symbol
+- **One overlay:** Twitch, Kick and YouTube share one overlay, each line tagged with its platform symbol (Twitch and YouTube connect today; Kick is C15)
 - **Platform badges:** SVG badges for Twitch, YouTube, Kick and TikTok, with local PNG fallbacks
-- **Emotes:** Twitch and Kick emote images from their CDNs, cached and bounded
+- **Emotes:** Twitch emote images from its CDN, cached and bounded
 - **Announcements and events:** subs, raids, bits, gifts, watch streaks and channel-point redeems as banners
 - **Moderator sync:** a deleted Twitch message or a timeout removes the matching line from the overlay
 - **TTS:** speaks only chat, skips event banners, has per-user nicknames and a TTS-only blacklist
 - **MPS readout:** the header shows messages per second and turns when the gate opens
 - **Customizable appearance:** opacity, width, font size, dark and light theme, overlay position, per-user colours
 - **Global hotkey:** `Ctrl+Shift+O` toggles the overlay; if another app owns the hotkey the header says so
-- **Tray:** minimise to the tray, right-click to restore, quit or check for updates
+- **Tray:** minimise to the tray, right-click to restore or quit
 - **Single instance:** a second launch tells you ChatGate is already running
-- **Auto-reconnect:** each platform reconnects on its own; a channel that is not live stays offline with a message
+- **Auto-reconnect:** each connected platform reconnects on its own; a channel that is not live stays offline with a message
 - **Updates:** checks GitHub releases on startup, accepts prereleases, and verifies the installer's SHA-256 before running it
 
 ## Installation

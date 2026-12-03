@@ -19,6 +19,13 @@
 !define WEBVIEW2_CLIENT "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 !define WEBVIEW2_LINK  "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
+!ifndef APP_VERSION4
+  !define APP_VERSION4 "1.0.0.0"
+!endif
+
+; A fresh clone has no dist\, and makensis does not create the output folder.
+!system "if not exist ..\dist mkdir ..\dist"
+
 Name              "${APP_NAME} ${APP_VERSION}"
 OutFile           "..\dist\ChatGate_Setup.exe"
 Unicode           True
@@ -26,6 +33,14 @@ RequestExecutionLevel user
 
 InstallDir        "$LOCALAPPDATA\${APP_NAME}"
 InstallDirRegKey  HKCU "${UNINSTALL_KEY}" "InstallLocation"
+
+VIProductVersion "${APP_VERSION4}"
+VIAddVersionKey "ProductName"     "${APP_NAME}"
+VIAddVersionKey "FileDescription" "${APP_NAME} installer"
+VIAddVersionKey "FileVersion"     "${APP_VERSION}"
+VIAddVersionKey "ProductVersion"  "${APP_VERSION}"
+VIAddVersionKey "CompanyName"     "${APP_PUBLISHER}"
+VIAddVersionKey "LegalCopyright"  "(c) ${APP_PUBLISHER}"
 
 !define MUI_ABORTWARNING
 !define MUI_FINISHPAGE_RUN       "$INSTDIR\${APP_EXE}"
@@ -49,8 +64,19 @@ FunctionEnd
 Section "ChatGate" SecMain
     SetOutPath "$INSTDIR"
     ; A publish folder, not a build folder: the exe is self-contained and the
-    ; Python folder holds only TikTok now that YouTube is native.
-    File /r "..\publish\*.*"
+    ; Python folder holds only TikTok now that YouTube is native. Symbols and XML
+    ; docs are build output, not something an install needs.
+    File /r /x "*.pdb" /x "*.xml" "..\publish\*.*"
+
+    ; 0.4.1-beta installed these next to its exe and registered its OBS script;
+    ; 1.0 keeps the icon and badges under Resources, so an upgrade would leave
+    ; the old copies (and the stale OBS launcher) behind.
+    Delete "$INSTDIR\ChatGate.ico"
+    RMDir /r "$INSTDIR\badges"
+    Delete "$APPDATA\obs-studio\scripts\obs-chatgate-launcher.lua"
+    Delete "$PROGRAMFILES32\Steam\steamapps\common\OBS Studio\data\obs-plugins\frontend-tools\scripts\obs-chatgate-launcher.lua"
+    Delete "$PROGRAMFILES32\OBS Studio\data\obs-plugins\frontend-tools\scripts\obs-chatgate-launcher.lua"
+    Delete "$PROGRAMFILES64\OBS Studio\data\obs-plugins\frontend-tools\scripts\obs-chatgate-launcher.lua"
 
     WriteUninstaller "$INSTDIR\Uninstall.exe"
 

@@ -1,0 +1,52 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Test
+        run: dotnet test src/ChatGate.Tests/ChatGate.Tests.csproj -c Release
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+
+      - name: Publish
+        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".TrimStart("v")
+          makensis "/DAPP_VERSION=$version" installer/ChatGate-CSharp.nsi
+
+      # The updater fetches <installer URL>.sha256 and refuses the download
+      # without it, so every release must publish the checksum next to the exe.
+      - name: Write SHA-256
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash dist/ChatGate_Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  ChatGate_Setup.exe" | Set-Content dist/ChatGate_Setup.exe.sha256
+
+      # A draft, so a human publishes the release the updater will see.
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}"
+          dist/ChatGate_Setup.exe
+          dist/ChatGate_Setup.exe.sha256
+          --title "ChatGate ${{ github.ref_name }}"
+          --draft
