@@ -9,8 +9,10 @@ namespace ChatGate.Services;
 
 // Reads public YouTube live chat directly: resolve the live video from the handle, open the
 // live_chat page for its continuation, then poll the innertube endpoint for messages.
-public sealed partial class YouTubeService : IDisposable
+public sealed partial class YouTubeService : IChatSource, IDisposable
 {
+    public string Platform => "youtube";
+
     private const double ChatRateWindow = 5.0;
     private const string UserAgent =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";

@@ -8,8 +8,10 @@ using ChatGate.Models;
 
 namespace ChatGate.Services;
 
-public sealed partial class TwitchService : IDisposable
+public sealed partial class TwitchService : IChatSource, IDisposable
 {
+    public string Platform => "twitch";
+
     private static readonly HttpClient SharedHttp = new();
 #if DEBUG
     private static readonly bool DiagnosticLogging = true; // Temporary: Debug-build announcement/CAP diagnosis.
@@ -60,6 +62,7 @@ public sealed partial class TwitchService : IDisposable
     public event Action? Disconnected;
     public event Action<string, string, string>? RedeemReceived;
     public event Action<string>? ModDelete;
+    public event Action<string>? MessageDeleted;
     public event Action<int, int>? EmoteProgress;
 
     private static readonly Dictionary<string, string> TwitchNativeGlobalEmotes = new()
@@ -151,6 +154,18 @@ public sealed partial class TwitchService : IDisposable
     private static readonly Dictionary<string, (string url, bool animated)> GlobalEmotes = new();
     private static readonly Dictionary<string, (string url, bool animated)> ChannelEmotes = new();
     private static readonly object EmoteLock = new();
+    private const int MaxCachedEmotes = 4096;
+
+    // A long session sees hundreds of channels' emotes; clearing beats growing without bound.
+    private static void CacheEmote(Dictionary<string, (string url, bool animated)> cache, string name,
+        (string url, bool animated) value)
+    {
+        lock (EmoteLock)
+        {
+            if (cache.Count >= MaxCachedEmotes && !cache.ContainsKey(name)) cache.Clear();
+            cache[name] = value;
+        }
+    }
     private static string? _emoteCacheDir;
 
     private static readonly Regex TagPattern = TagRegex();
@@ -352,10 +367,14 @@ public sealed partial class TwitchService : IDisposable
                     {
                         try
                         {
-                            Match loginMatch = LoginRegex().Match(rest);
-                            if (loginMatch.Success)
+                            // A single-message delete names the message; only a timeout
+                            // or ban clears every message by that user.
+                            if (tags.TryGetValue("target-msg-id", out string targetId) && targetId.Length > 0)
+                                MessageDeleted?.Invoke(targetId);
+                            else
                             {
-                                ModDelete?.Invoke(loginMatch.Groups[1].Value);
+                                Match loginMatch = LoginRegex().Match(rest);
+                                if (loginMatch.Success) ModDelete?.Invoke(loginMatch.Groups[1].Value);
                             }
                         }
                         catch { }
@@ -456,7 +475,11 @@ public sealed partial class TwitchService : IDisposable
                         content = FormatTwitchEmotes(content);
                         if (isAction) content = $"<i>{content}</i>";
 
-                        string html = $"{GetPlatformBadgeHtml("twitch")}{RoleBadgesHtml(roles)}" +
+                        // The message id lets a single-message delete remove just this one.
+                        string id = tags.TryGetValue("id", out string messageId) && messageId.Length > 0
+                            ? $"<span data-cg-msg='{messageId}' style='display:none'></span>"
+                            : "";
+                        string html = id + $"{GetPlatformBadgeHtml("twitch")}{RoleBadgesHtml(roles)}" +
                                        $"<span style='color:{color}'><b>{user}</b></span>: {content}";
                         MessageReceived?.Invoke(html);
                     }
@@ -718,7 +741,7 @@ public sealed partial class TwitchService : IDisposable
         }
     }
 
-    private static async Task DownloadGlobalEmotes()
+    private async Task DownloadGlobalEmotes()
     {
         string cacheDir = GetEmoteCacheDir();
         int total = TwitchNativeGlobalEmotes.Count;
@@ -749,8 +772,9 @@ public sealed partial class TwitchService : IDisposable
             }
             chosen ??= candidates[0];
 
-            lock (EmoteLock) GlobalEmotes[emoteName] = (chosen, false);
+            CacheEmote(GlobalEmotes, emoteName, (chosen, false));
             progress++;
+            EmoteProgress?.Invoke(progress, Math.Max(total, progress));
         }
 
         try
@@ -779,7 +803,7 @@ public sealed partial class TwitchService : IDisposable
                     {
                         if (src.StartsWith("//")) src = "https:" + src;
                         bool animated = src.EndsWith(".gif", StringComparison.OrdinalIgnoreCase);
-                        lock (EmoteLock) GlobalEmotes[name] = (src, animated);
+                        CacheEmote(GlobalEmotes, name, (src, animated));
                     }
                 }
             }
@@ -804,10 +828,11 @@ public sealed partial class TwitchService : IDisposable
                     ? $"https://cdn.betterttv.net/emote/{id}/3x.gif"
                     : $"https://cdn.betterttv.net/emote/{id}/3x.png";
 
-                lock (EmoteLock) GlobalEmotes[name] = (url, animated);
+                CacheEmote(GlobalEmotes, name, (url, animated));
                 bttvCount++;
                 total++;
                 progress++;
+                EmoteProgress?.Invoke(progress, total);
             }
         }
         catch { }
@@ -878,7 +903,7 @@ public sealed partial class TwitchService : IDisposable
                     catch { continue; }
                 }
 
-                lock (EmoteLock) ChannelEmotes[emoteName] = (imgUrl, isAnimated);
+                CacheEmote(ChannelEmotes, emoteName, (imgUrl, isAnimated));
             }
         }
         catch { }

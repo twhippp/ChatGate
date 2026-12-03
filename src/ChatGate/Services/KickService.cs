@@ -8,8 +8,10 @@ using ChatGate.Models;
 
 namespace ChatGate.Services;
 
-public sealed class KickService : IDisposable
+public sealed class KickService : IChatSource, IDisposable
 {
+    public string Platform => "kick";
+
     private const string PusherKey = "32cbd69e4b950bf97679";
     private const string PusherHost = "ws-us2.pusher.com";
     private const double ChatRateWindow = 5.0;

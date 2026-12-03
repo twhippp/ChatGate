@@ -48,7 +48,6 @@ public class OverlayHost : IDisposable
     private static bool _badgesLoaded;
 
     public Window Window => _window;
-    public bool ShowLinkPreviews { get; set; } = true;
 
     public OverlayHost()
     {
@@ -437,28 +436,33 @@ public class OverlayHost : IDisposable
         _entries.RemoveAll(e => WebUtility.HtmlDecode(e).Contains(username, StringComparison.Ordinal));
     }
 
+    // A single deleted Twitch message: drop that one line, not the whole user's history.
+    public void RemoveMessage(string messageId)
+    {
+        if (_entries.RemoveAll(e => e.Contains(messageId, StringComparison.Ordinal)) == 0) return;
+        if (_webView.CoreWebView2 == null) return;
+
+        string literal = JsonSerializer.Serialize(messageId);
+        string js =
+            "(function(){var n=document.querySelectorAll('[data-cg-msg]');" +
+            "for(var i=0;i<n.length;i++){" +
+            $"if(n[i].getAttribute('data-cg-msg')==={literal}){{" +
+            "var m=n[i].closest('.chat-line__message');if(m)m.remove();" +
+            "}}}return n.length;}})();";
+        try
+        {
+            _webView.CoreWebView2.ExecuteScriptAsync(js);
+        }
+        catch
+        {
+        }
+    }
+
     public void Clear()
     {
         _entries.Clear();
         _nextMsgId = 0;
         _setHtml();
-    }
-
-    public void InsertLinkPreview(string url, string title, string description)
-    {
-        if (string.IsNullOrEmpty(title) && string.IsNullOrEmpty(description)) return;
-
-        string safeTitle = WebUtility.HtmlEncode(title);
-        string safeDesc = WebUtility.HtmlEncode(description);
-
-        string preview =
-            "<div style=\"margin-left: 20px; padding: 8px; background-color: rgba(100,100,100,0.3); border-left: 3px solid #888; font-size: 11px; margin-top: 4px;\">" +
-            $"<b>{safeTitle}</b><br/>{safeDesc}" +
-            "</div>";
-
-        _entries.Add(preview);
-        AppendHtml(preview);
-        ScheduleScroll();
     }
 
     private void OnDragHandleMouseDown(object sender, MouseButtonEventArgs e)

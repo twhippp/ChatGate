@@ -49,6 +49,11 @@ internal static class OverlaySanitizer
         @"^[A-Za-z0-9+/=\s]+$",
         RegexOptions.Compiled);
 
+    // A Twitch message id: what a single-message delete targets.
+    private static readonly Regex MessageIdRegex = new(
+        @"^[A-Za-z0-9-]{1,64}$",
+        RegexOptions.Compiled);
+
     public static string Sanitize(string? html)
     {
         if (string.IsNullOrEmpty(html)) return "";
@@ -230,8 +235,21 @@ internal static class OverlaySanitizer
             ? SanitizeStyle(rawStyle)
             : "";
 
-        if (style.Length == 0) return $"<{tag}>";
-        return $"<{tag} style=\"{WebUtility.HtmlEncode(style)}\">";
+        var safe = new StringBuilder("<").Append(tag);
+        if (style.Length > 0)
+            safe.Append(" style=\"").Append(WebUtility.HtmlEncode(style)).Append('"');
+        AppendMessageIdAttribute(safe, attrs);
+        safe.Append('>');
+        return safe.ToString();
+    }
+
+    // Without this attribute a moderator's single-message delete cannot find the line;
+    // only a message-id shape is kept, so it cannot carry markup.
+    private static void AppendMessageIdAttribute(StringBuilder tag, Dictionary<string, string> attrs)
+    {
+        if (!attrs.TryGetValue("data-cg-msg", out string? value)) return;
+        if (!MessageIdRegex.IsMatch(value)) return;
+        tag.Append(" data-cg-msg=\"").Append(WebUtility.HtmlEncode(value)).Append('"');
     }
 
     private static void AppendSvgAttribute(

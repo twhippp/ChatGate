@@ -93,7 +93,6 @@ public partial class MainWindow : Window
 
         Log("MainWindow constructor: Creating OverlayHost...");
         _overlay = new OverlayHost();
-        _overlay.ShowLinkPreviews = _settings.ShowLinkPreviews;
         Log("MainWindow constructor: OverlayHost created");
 
         _tts = new TTSService();
@@ -141,8 +140,6 @@ public partial class MainWindow : Window
         MinimizeToTrayCheck.Unchecked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
         CombinedMpsCheck.Checked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
         CombinedMpsCheck.Unchecked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
-        ShowLinkPreviewsCheck.Checked += (_, _) => { if (!_loadingSettings) { _overlay.ShowLinkPreviews = true; SaveSettings(); } };
-        ShowLinkPreviewsCheck.Unchecked += (_, _) => { if (!_loadingSettings) { _overlay.ShowLinkPreviews = false; SaveSettings(); } };
         EnableMetricsCheck.Checked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
         EnableMetricsCheck.Unchecked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
         CustomizeAllowQuestions.Checked += (_, _) => { if (!_loadingSettings) SaveSettings(); };
@@ -175,7 +172,8 @@ public partial class MainWindow : Window
 
         VersionLabel.Text = $"v{CurrentVersion}";
         ApplyTheme();
-        HotkeyService.Register(this);
+        if (!HotkeyService.Register(this))
+            HotkeyLabel.Text = "Ctrl+Shift+O UNAVAILABLE (another app owns it)";
         HotkeyService.Hook(this, ToggleOverlay);
 
         _mpsFlushTimer.Start();
@@ -273,7 +271,6 @@ public partial class MainWindow : Window
         OpacityValueLabel.Text = $"{_settings.Opacity}%";
         CombinedMpsCheck.IsChecked = _settings.CombinedMps;
         MinimizeToTrayCheck.IsChecked = _settings.MinimizeToTray;
-        ShowLinkPreviewsCheck.IsChecked = _settings.ShowLinkPreviews;
         EnableMetricsCheck.IsChecked = _settings.Metrics;
 
         SetBypassCombo(TwitchBypassBroadcaster, _settings.BypassBroadcaster);
@@ -330,7 +327,6 @@ public partial class MainWindow : Window
         _settings.Opacity = (int)OpacitySlider.Value;
         _settings.CombinedMps = CombinedMpsCheck.IsChecked == true;
         _settings.MinimizeToTray = MinimizeToTrayCheck.IsChecked == true;
-        _settings.ShowLinkPreviews = ShowLinkPreviewsCheck.IsChecked == true;
         _settings.Metrics = EnableMetricsCheck.IsChecked == true;
 
         _settings.BypassBroadcaster = GetBypassText(TwitchBypassBroadcaster);
@@ -416,7 +412,9 @@ public partial class MainWindow : Window
             {
                 _overlay.AddMessage(html);
 
-                if (_tts.Enabled)
+                // Q10: event banners (subs, raids, bits) share this pipeline but are not
+                // chat. Every chat line ends with "</b></span>: "; no banner does.
+                if (_tts.Enabled && html.Contains("</b></span>: ", StringComparison.Ordinal))
                 {
                     var userMatch = Regex.Match(html, @"<b>([^<]+)</b>");
                     if (userMatch.Success)
@@ -483,6 +481,7 @@ public partial class MainWindow : Window
             _twitch.StatusChanged += s => Dispatcher.BeginInvoke(() => TwitchStatusLabel.Text = s.ToUpper());
             _twitch.Disconnected += () => Dispatcher.BeginInvoke(OnIrcDisconnected);
             _twitch.ModDelete += user => Dispatcher.BeginInvoke(() => _overlay.RemoveMessageByUser(user));
+            _twitch.MessageDeleted += id => Dispatcher.BeginInvoke(() => _overlay.RemoveMessage(id));
             _twitch.RedeemReceived += (u, r, c) => Dispatcher.BeginInvoke(() => _overlay.AddRedeem(u, r, c));
             _twitch.EmoteProgress += (cur, total) => Dispatcher.BeginInvoke(() => OnEmoteProgress(cur, total));
 
@@ -1049,24 +1048,28 @@ public partial class MainWindow : Window
 
             if (combined)
             {
-                double maxMps = _pendingMps.Values.DefaultIfEmpty(0).Max();
+                // Combined MPS is the busiest live platform: a disconnected platform's last
+                // sample must not keep the gate closed, and every live tab must show the same
+                // number rather than only Twitch and YouTube.
+                var live = LiveSources();
+                double maxMps = live.Count == 0 ? 0 : live.Max(p => _pendingMps.GetValueOrDefault(p, 0));
                 bool filtering = maxMps >= threshold;
-                string gateColor = filtering ? "#ff4444" : "#44cc44";
-                string gateText = filtering ? "GATE CLOSED" : "GATE OPEN";
-                string statusText = $"CONNECTED  |  {gateText}  |  MPS: {maxMps:F1}";
+                var gateBrush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(filtering ? "#ff4444" : "#44cc44"));
+                string statusText = $"CONNECTED  |  {(filtering ? "GATE CLOSED" : "GATE OPEN")}  |  MPS: {maxMps:F1}";
 
                 MpsLabel.Text = $"MPS: {maxMps:F1}";
-                MpsLabel.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(gateColor));
+                MpsLabel.Foreground = gateBrush;
 
-                if (_twitch != null && _twitch.IsRunning)
+                foreach (string platform in live)
                 {
-                    TwitchStatusLabel.Text = statusText;
-                    TwitchStatusLabel.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(gateColor));
-                }
-                if (_python != null && YoutubeStatusLabel.Text.Contains("CONNECTED"))
-                {
-                    YoutubeStatusLabel.Text = statusText;
-                    YoutubeStatusLabel.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString(gateColor));
+                    TextBlock label = platform switch
+                    {
+                        "twitch" => TwitchStatusLabel,
+                        "kick" => KickStatusLabel,
+                        _ => YoutubeStatusLabel,
+                    };
+                    label.Text = statusText;
+                    label.Foreground = gateBrush;
                 }
             }
             else
@@ -1084,6 +1087,15 @@ public partial class MainWindow : Window
                 MpsLabel.Foreground = FindResource("TextSecondary") as Brush ?? Brushes.Gray;
             }
         } catch { }
+    }
+
+    private List<string> LiveSources()
+    {
+        var live = new List<string>();
+        if (_twitch is { IsRunning: true }) live.Add("twitch");
+        if (YoutubeStatusLabel.Text.Contains("CONNECTED")) live.Add("youtube");
+        if (_kick is { IsRunning: true }) live.Add("kick");
+        return live;
     }
 
     private void UpdatePlatformStatus(string platform, TextBlock label, bool isActive, double threshold)
@@ -1355,14 +1367,19 @@ public partial class MainWindow : Window
 
     // ═══════════════ HELPERS ═══════════════
 
+    private IEnumerable<IChatSource> Sources()
+    {
+        if (_twitch != null) yield return _twitch;
+        if (_kick != null) yield return _kick;
+        if (_yt != null) yield return _yt;
+    }
+
     private void StopAllThreads()
     {
         _twitchAuthCts?.Cancel();
-        _twitch?.Stop();
+        foreach (IChatSource source in Sources()) source.Stop();
         _twitchEventSub?.Dispose();
         _twitchEventSub = null;
-        _kick?.Stop();
-        _yt?.Stop();
         _python.StopAll();
         _tts.Stop();
     }

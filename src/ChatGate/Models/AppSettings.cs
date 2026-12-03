@@ -23,7 +23,6 @@ public class AppSettings
     public bool CombinedMps { get; set; } = true;
     public bool Metrics { get; set; } = true;
     public bool LaunchWithObs { get; set; } = false;
-    public bool ShowLinkPreviews { get; set; } = true;
 
     // Bypass
     public string BypassBroadcaster { get; set; } = "Normal";

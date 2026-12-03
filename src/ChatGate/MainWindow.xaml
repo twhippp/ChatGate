@@ -452,7 +452,8 @@
                            ToolTip="Check for updates"
                            MouseLeftButtonUp="VersionLabel_MouseLeftButtonUp"
                            HorizontalAlignment="Left"/>
-                <TextBlock Text="Ctrl+Shift+O — Toggle Overlay"
+                <TextBlock x:Name="HotkeyLabel"
+                           Text="Ctrl+Shift+O — Toggle Overlay"
                            Foreground="{DynamicResource TextMuted}"
                            FontSize="11"
                            HorizontalAlignment="Center"
@@ -1250,13 +1251,6 @@
                             </Border>
 
                             <Separator Style="{StaticResource SeparatorLine}" Margin="0,8"/>
-
-                            <!-- Link previews -->
-                            <CheckBox x:Name="ShowLinkPreviewsCheck"
-                                      Content="Show Link Previews (fetches metadata from URLs)"
-                                      Style="{StaticResource DarkCheckBox}"
-                                      IsChecked="True"
-                                      Margin="0,2"/>
 
                             <!-- Metrics -->
                             <CheckBox x:Name="EnableMetricsCheck"

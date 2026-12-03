@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace ChatGate.Services;
@@ -17,22 +18,13 @@ public class UpdateService
             string json = await http.GetStringAsync($"https://api.github.com/repos/{GitHubRepo}/tags");
 
             var tags = JsonSerializer.Deserialize<List<GitHubTag>>(json);
-            if (tags == null || tags.Count == 0) return (null, null);
+            if (tags == null) return (null, null);
 
-            var current = Version.Parse(currentVersion.TrimStart('v'));
             string? latestTag = null;
-            Version? latestVersion = null;
-
             foreach (var tag in tags)
             {
-                if (Version.TryParse(tag.Name?.TrimStart('v'), out var v) && v > current)
-                {
-                    if (latestVersion == null || v > latestVersion)
-                    {
-                        latestVersion = v;
-                        latestTag = tag.Name;
-                    }
-                }
+                if (string.IsNullOrEmpty(tag.Name) || !IsNewer(tag.Name, currentVersion)) continue;
+                if (latestTag == null || IsNewer(tag.Name, latestTag)) latestTag = tag.Name;
             }
 
             if (latestTag == null) return (null, null);
@@ -46,29 +38,82 @@ public class UpdateService
         }
     }
 
+    // Prereleases are releases too: 1.1.0-beta is newer than 0.9.0, while an installed
+    // 1.0.0 must ignore an older 0.4.1-beta.
+    public static bool IsNewer(string latestTag, string currentTag)
+    {
+        if (!TryParseTag(latestTag, out Version latest, out string latestPre)) return false;
+        if (!TryParseTag(currentTag, out Version current, out string currentPre)) return true;
+
+        if (latest != current) return latest > current;
+
+        // The same number: a release is newer than its own prerelease.
+        if (string.IsNullOrEmpty(latestPre)) return !string.IsNullOrEmpty(currentPre);
+        if (string.IsNullOrEmpty(currentPre)) return false;
+        return string.CompareOrdinal(latestPre, currentPre) > 0;
+    }
+
+    public static bool TryParseTag(string tag, out Version version, out string prerelease)
+    {
+        version = new Version(0, 0);
+        prerelease = "";
+
+        string text = tag.Trim().TrimStart('v', 'V');
+        int dash = text.IndexOf('-');
+        if (dash >= 0)
+        {
+            prerelease = text[(dash + 1)..];
+            text = text[..dash];
+        }
+
+        if (!Version.TryParse(text, out Version? parsed) || parsed is null) return false;
+        version = parsed;
+        return true;
+    }
+
+    public static bool VerifySha256(byte[] data, string expected)
+    {
+        string want = expected.Trim();
+        if (want.Length == 0) return false;
+
+        string actual = Convert.ToHexString(SHA256.HashData(data));
+        return string.Equals(actual, want, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // A release checksum asset is either bare hex or "<hex>  <filename>".
+    public static string ShaHexFromLine(string line)
+    {
+        string text = line.Trim();
+        int space = text.IndexOfAny([' ', '\t']);
+        return space > 0 ? text[..space] : text;
+    }
+
     public static async Task DownloadAndInstall(string url, string tag, Action<int>? progress = null)
     {
-        string dest = Path.Combine(Path.GetTempPath(), $"ChatGate_Setup_{tag}.exe");
         using var http = new HttpClient();
         http.DefaultRequestHeaders.Add("User-Agent", "ChatGate-Updater");
 
-        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
-        var totalBytes = response.Content.Headers.ContentLength ?? -1L;
-
-        await using var contentStream = await response.Content.ReadAsStreamAsync();
-        await using var fileStream = File.Create(dest);
-
-        byte[] buffer = new byte[8192];
-        long totalRead = 0;
-        int bytesRead;
-
-        while ((bytesRead = await contentStream.ReadAsync(buffer)) > 0)
+        byte[] data;
+        using (var response = await http.GetAsync(url))
         {
-            await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead));
-            totalRead += bytesRead;
-            if (totalBytes > 0)
-                progress?.Invoke((int)(totalRead * 100 / totalBytes));
+            response.EnsureSuccessStatusCode();
+            data = await response.Content.ReadAsByteArrayAsync();
         }
+        progress?.Invoke(90);
+
+        string expected;
+        using (var checksum = await http.GetAsync(url + ".sha256"))
+        {
+            checksum.EnsureSuccessStatusCode();
+            expected = ShaHexFromLine(await checksum.Content.ReadAsStringAsync());
+        }
+
+        if (!VerifySha256(data, expected))
+            throw new InvalidDataException($"The {tag} installer did not match its published SHA-256.");
+
+        string dest = Path.Combine(Path.GetTempPath(), $"ChatGate_Setup_{tag}.exe");
+        await File.WriteAllBytesAsync(dest, data);
+        progress?.Invoke(100);
 
         Process.Start(new ProcessStartInfo(dest) { UseShellExecute = true });
         Environment.Exit(0);

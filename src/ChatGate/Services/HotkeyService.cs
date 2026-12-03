@@ -17,11 +17,11 @@ public static partial class HotkeyService
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool UnregisterHotKey(IntPtr hWnd, int id);
 
-    public static void Register(Window window)
+    public static bool Register(Window window)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
-        // Ctrl+Shift+O
-        RegisterHotKey(hwnd, HOTKEY_ID, 0x0002 | 0x0004, (uint)'O');
+        // Ctrl+Shift+O; another app may already own it, which the caller must report.
+        return RegisterHotKey(hwnd, HOTKEY_ID, 0x0002 | 0x0004, (uint)'O');
     }
 
     public static void Unregister(Window window)
