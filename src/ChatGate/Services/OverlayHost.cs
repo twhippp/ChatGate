@@ -265,7 +265,7 @@ public class OverlayHost : IDisposable
             $"* {{ box-sizing: border-box; }} html, body {{ width:100%; height:100%; background: transparent; color: #efeff1; font-family: 'Segoe UI', sans-serif; margin: 0; overflow: hidden; }}\n" +
             $":root {{ --overlay-alpha: {alpha}; }}\n" +
             "#chat { width:100%; height:100%; display:flex; flex-direction:column; background: rgba(14,14,16,var(--overlay-alpha)); }\n" +
-            $"#messages {{ flex: 1 1 auto; min-height: 0; padding: 8px 0; overflow-y: auto; -ms-overflow-style: none; scrollbar-width: none; font-size: {fs}px; font-weight: 400; }}\n" +
+            $"#messages {{ flex: 1 1 auto; min-height: 0; padding: 8px 0; overflow-y: auto; -ms-overflow-style: none; scrollbar-width: none; font-size: {fs}px; font-weight: 400; opacity: var(--overlay-alpha); }}\n" +
             "#messages::-webkit-scrollbar { width: 0; height: 0; display: none; }\n" +
             ".chat-line__message { position: relative; padding: 3px 8px; line-height: 1.45; overflow-wrap: anywhere; }\n" +
             ".chat-line__message:hover { background: rgba(255,255,255,.04); } .chat-line__timestamp { color: #adadb8; font-size: .82em; margin-right: 5px; }\n" +
@@ -398,23 +398,23 @@ public class OverlayHost : IDisposable
 
     public void AddRedeem(string user, string reward, string cost)
     {
-        int size = Math.Max(14, _fontSize + 2);
+        int size = Math.Max(12, _fontSize);
         string safeUser = WebUtility.HtmlEncode(user);
         string safeReward = WebUtility.HtmlEncode(reward);
         string safeCost = WebUtility.HtmlEncode(cost ?? "");
-        string svg = "<svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\">"
+        string svg = "<svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\">"
             + "<path d=\"M12 5v2a5 5 0 0 1 5 5h2a7 7 0 0 0-7-7Z\"></path>"
             + "<path fill-rule=\"evenodd\" d=\"M1 12C1 5.925 5.925 1 12 1s11 4.925 11 11-4.925 11-11 11S1 18.075 1 12Zm11 9a9 9 0 1 1 0-18 9 9 0 0 1 0 18Z\" clip-rule=\"evenodd\"></path>"
             + "</svg>";
 
         string banner =
-            "<div style=\"padding:10px; margin:6px 0; background:linear-gradient(90deg,#fff6d6,#ffe680);border-radius:6px; border:1px solid #f0c070;\">" +
-            "<div style=\"display:flex; align-items:center; gap:10px;\">" +
-            $"<div style=\"width:36px;height:36px;flex:0 0 36px;\">{svg}</div>" +
-            $"<div style=\"flex:1; color:#1b1b1b; font-size:{size}px; font-weight:700;\">" +
-            $"{safeUser} <span style=\"font-weight:600;\">redeemed</span> <span style=\"color:#b35a00;\">{safeReward}</span>" +
+            "<div style=\"padding:5px 8px; margin:4px 0; background:linear-gradient(90deg,#fff6d6,#ffe680);border-radius:5px; border:1px solid #f0c070;\">" +
+            "<div style=\"display:flex; align-items:center; gap:7px;\">" +
+            $"<div style=\"width:22px;height:22px;flex:0 0 22px;\">{svg}</div>" +
+            $"<div style=\"flex:1; color:#1b1b1b; font-size:{size}px; font-weight:600;\">" +
+            $"{safeUser} <span style=\"font-weight:500;\">redeemed</span> <span style=\"color:#b35a00;\">{safeReward}</span>" +
             "</div>" +
-            $"<div style=\"flex:0 0 auto; font-weight:800; color:#b35a00; font-size:{size}px;\">{safeCost}</div>" +
+            $"<div style=\"flex:0 0 auto; font-weight:700; color:#b35a00; font-size:{size}px;\">{safeCost}</div>" +
             "</div></div>";
 
         _htmlContent += banner;

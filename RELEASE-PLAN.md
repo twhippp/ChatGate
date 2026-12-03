@@ -71,7 +71,7 @@ What still needs a human: the C1/C2/C14 spike, a 10-minute Kick session (C3), a 
 | Composition-control initialization | Needs `Microsoft.Windows.SDK.NET`; absent under plain `net10.0-windows`, which threw `FileNotFoundException` during layout. Assembly confirmed in output and `ChatGate.deps.json` after the TFM bump | **Build** |
 | Fake overlay chrome | Header ("STREAM CHAT", dead status dot) and dead input footer removed | **Code-read** |
 | Font slider (Q1) | `#messages` CSS is templated on the size and `SetStyle` sets `m.style.fontSize` | **Code-read** — not visually verified |
-| Opacity slider | `--overlay-alpha` declared on `:root` (it was shadowed on `#chat`, so the slider did nothing); panel background consumes it | **Code-read**; offscreen smoke confirmed the variable change reaches the panel |
+| Opacity slider | `--overlay-alpha` declared on `:root` (it was shadowed on `#chat`, so the slider did nothing); panel background and message text consume it | **Code-read**; offscreen smoke confirmed the variable change reaches the panel |
 | Chat HTML injection | Platform services still emit HTML; `OverlayHost.AddMessage` sanitizes it, `AddRedeem` encodes every field, `AppendHtml` passes a JSON literal | **Harness** 16/16 cases (script, `onerror`, `<img>`, `<iframe>`, `javascript:`, `url()`, off-site source, event handlers neutralized; `<b>`, colored `<span>`, Twitch/Kick emotes, data-PNG, SVG badge, unbalanced-tag repair preserved) — **not verified through a live message** |
 | Real platform markup compatibility | Twitch/Kick badge styles (e.g. `background-color:#9146FF22; border-left:3px solid #9146FF`) pass the style allowlist | **Run** (harness with real service output) |
 | Twitch redeems | Device code + DPAPI + EventSub custom/automatic subscriptions; heuristics suppressed while EventSub is active (`TwitchService.cs:382, 670`) | **Build/code-read** — no live authorization |
@@ -114,7 +114,7 @@ Three faults were fixed together:
 
 1. `MakeWebView2Transparent()` reflected on a `BackgroundColor` property that does not exist; the overlay now hosts a `WebView2CompositionControl` (`OverlayHost.cs:41, 62`) and sets `DefaultBackgroundColor = System.Drawing.Color.Transparent` (`:162`). The composition control avoids the HWND airspace limitation that makes `AllowsTransparency=true` plus a child HWND unreliable.
 2. The page CSS no longer paints `html, body`; they are `background: transparent`, and the visible panel is `#chat` with `rgba(14,14,16,var(--overlay-alpha))`.
-3. Opacity is no longer applied to the top-level window, so text stays opaque; the `--overlay-alpha` custom property is declared on `:root` (it had been declared on `#chat`, shadowing the root value, which is why the slider did nothing).
+3. Opacity is no longer applied to the top-level window; the `--overlay-alpha` custom property is declared on `:root` (it had been declared on `#chat`, shadowing the root value, which is why the slider did nothing).
 
 The fake "STREAM CHAT" header (with a permanently green dot) and the dead input footer are gone. Dragging uses a dedicated handle rather than chrome that pretends to be a chat client.
 
