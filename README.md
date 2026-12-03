@@ -30,7 +30,7 @@ dotnet build src/ChatGate/ChatGate.csproj -c Release
 Run `ChatGate.exe` from `src/ChatGate/bin/Release/net10.0-windows10.0.19041.0/win-x64/`. For a single-file build:
 
 ```bash
-dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+dotnet publish src/ChatGate/ChatGate.csproj -c Release -o dist/app
 ```
 
 Tests cover the filter, the updater, settings migration, the overlay sanitizer and Kick's formatting:
@@ -69,12 +69,7 @@ Build and package in one step:
 BuildInstaller-CSharp.bat
 ```
 
-It publishes to `publish\` and writes the installer to `dist\ChatGate_Setup.exe`. By hand that is:
-
-```bash
-dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
-makensis installer/ChatGate-CSharp.nsi
-```
+It publishes to `dist\app\` and writes the installer to `dist\ChatGate_Setup.exe`. The installer creates `dist` itself, so a clean checkout needs nothing else.
 
 `ChatGate_Setup.exe` installs into `%LOCALAPPDATA%\ChatGate`, kills a running copy when upgrading, creates Start-menu and desktop shortcuts, and keeps `%APPDATA%\ChatGate` on uninstall.
 

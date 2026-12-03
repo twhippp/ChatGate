@@ -954,7 +954,22 @@ public partial class MainWindow : Window
     {
         _python.StopTikTok();
         var filters = _settings.ToFilterSettings();
-        _python.StartTikTok(_lastTiktokHandle, _settings.Mps, _settings.BypassTiktokFollower, filters);
+
+        // A machine without Python throws from process.Start; say so instead of letting the
+        // dispatcher handler log it and leave the Connect button looking ignored.
+        try
+        {
+            _python.StartTikTok(_lastTiktokHandle, _settings.Mps, _settings.BypassTiktokFollower, filters);
+        }
+        catch (Exception ex)
+        {
+            TiktokStatusLabel.Text = "TIKTOK UNAVAILABLE - install Python";
+            TiktokStatusLabel.Foreground = Brushes.OrangeRed;
+            TiktokDisconnectBtn.IsEnabled = false;
+            Debug.WriteLine($"[TikTok] {ex.Message}");
+            return;
+        }
+
         TiktokDisconnectBtn.IsEnabled = true;
     }
 
@@ -1353,15 +1368,23 @@ public partial class MainWindow : Window
         } catch { }
     }
 
-    private void VersionLabel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    private async void VersionLabel_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (_latestTag == null || _latestUrl == null) return;
         var result = MessageBox.Show(
             $"A new version ({_latestTag}) is available.\n\nDownload and install now?\nChatGate will close when the installer launches.",
             "Update ChatGate", MessageBoxButton.YesNo, MessageBoxImage.Information);
-        if (result == MessageBoxResult.Yes)
+        if (result != MessageBoxResult.Yes) return;
+
+        // A 404 or a missing checksum throws; a click must not fail silently.
+        try
         {
-            _ = UpdateService.DownloadAndInstall(_latestUrl, _latestTag);
+            await UpdateService.DownloadAndInstall(_latestUrl, _latestTag);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"The update could not be installed: {ex.Message}",
+                "Update ChatGate", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

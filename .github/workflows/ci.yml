@@ -25,7 +25,7 @@ jobs:
         run: choco install nsis --no-progress -y
 
       - name: Publish
-        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o dist/app
 
       - name: Build installer
         run: makensis installer/ChatGate-CSharp.nsi

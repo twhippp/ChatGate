@@ -2,12 +2,14 @@ using System.Diagnostics;
 using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace ChatGate.Services;
 
 public class UpdateService
 {
     private const string GitHubRepo = "twhippp/ChatGate";
+    private const string InstallerName = "ChatGate_Setup.exe";
 
     public static async Task<(string? Tag, string? Url)> CheckForUpdateAsync(string currentVersion)
     {
@@ -15,22 +17,29 @@ public class UpdateService
         {
             using var http = new HttpClient();
             http.DefaultRequestHeaders.Add("User-Agent", "ChatGate-Updater");
-            string json = await http.GetStringAsync($"https://api.github.com/repos/{GitHubRepo}/tags");
+            string json = await http.GetStringAsync($"https://api.github.com/repos/{GitHubRepo}/releases");
 
-            var tags = JsonSerializer.Deserialize<List<GitHubTag>>(json);
-            if (tags == null) return (null, null);
+            var releases = JsonSerializer.Deserialize<List<GitHubRelease>>(json);
+            if (releases == null) return (null, null);
 
             string? latestTag = null;
-            foreach (var tag in tags)
+            string? latestUrl = null;
+            foreach (var release in releases)
             {
-                if (string.IsNullOrEmpty(tag.Name) || !IsNewer(tag.Name, currentVersion)) continue;
-                if (latestTag == null || IsNewer(tag.Name, latestTag)) latestTag = tag.Name;
+                // A draft is not released: its tag exists, but its download answers 404.
+                if (release.Draft || string.IsNullOrEmpty(release.TagName)) continue;
+                if (!IsNewer(release.TagName, currentVersion)) continue;
+                if (latestTag != null && !IsNewer(release.TagName, latestTag)) continue;
+
+                latestTag = release.TagName;
+                latestUrl = release.Assets?
+                    .FirstOrDefault(asset => asset.Name == InstallerName)?.Url;
             }
 
             if (latestTag == null) return (null, null);
 
-            string url = $"https://github.com/{GitHubRepo}/releases/download/{latestTag}/ChatGate_Setup.exe";
-            return (latestTag, url);
+            return (latestTag, latestUrl ??
+                $"https://github.com/{GitHubRepo}/releases/download/{latestTag}/{InstallerName}");
         }
         catch
         {
@@ -119,8 +128,21 @@ public class UpdateService
         Environment.Exit(0);
     }
 
-    private class GitHubTag
+    private class GitHubRelease
+    {
+        [JsonPropertyName("tag_name")]
+        public string? TagName { get; set; }
+
+        public bool Draft { get; set; }
+
+        public List<GitHubAsset>? Assets { get; set; }
+    }
+
+    private class GitHubAsset
     {
         public string? Name { get; set; }
+
+        [JsonPropertyName("browser_download_url")]
+        public string? Url { get; set; }
     }
 }

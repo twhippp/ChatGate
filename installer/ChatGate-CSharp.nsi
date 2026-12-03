@@ -1,10 +1,11 @@
 ; ChatGate 1.0 — installer for the C# app (src/ChatGate).
-; Build first: dotnet publish src/ChatGate -c Release -o publish
+; Build first: dotnet publish src/ChatGate -c Release -o dist\app
 ; Then:         makensis installer/ChatGate-CSharp.nsi
-; Output is ChatGate_Setup.exe so the in-app updater keeps resolving the same asset.
+; Output is dist\ChatGate_Setup.exe so the in-app updater keeps resolving the same asset.
 
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
+!include "WinVer.nsh"
 
 !define APP_NAME       "ChatGate"
 !ifndef APP_VERSION
@@ -55,6 +56,23 @@ VIAddVersionKey "LegalCopyright"  "(c) ${APP_PUBLISHER}"
 !insertmacro MUI_LANGUAGE "English"
 
 Function .onInit
+    ; The composition control needs Windows 10 2004 (build 19041): an older Windows
+    ; would install and then never show the overlay.
+    ${IfNot} ${AtLeastWin10}
+        MessageBox MB_ICONSTOP "ChatGate needs Windows 10 version 2004 or newer."
+        Abort
+    ${EndIf}
+
+    SetRegView 64
+    ReadRegStr $0 HKLM "SOFTWARE\Microsoft\Windows NT\CurrentVersion" "CurrentBuildNumber"
+    SetRegView lastused
+    IntCmp $0 19041 build_ok old_build build_ok
+
+    old_build:
+    MessageBox MB_ICONSTOP "ChatGate needs Windows 10 version 2004 (build 19041) or newer."
+    Abort
+
+    build_ok:
     ; Upgrade: 0.4.1-beta and 1.0 both install into %LOCALAPPDATA%\ChatGate, and a
     ; running copy cannot be replaced.
     nsExec::Exec 'taskkill /IM ${APP_EXE} /F'
@@ -66,7 +84,7 @@ Section "ChatGate" SecMain
     ; A publish folder, not a build folder: the exe is self-contained and the
     ; Python folder holds only TikTok now that YouTube is native. Symbols and XML
     ; docs are build output, not something an install needs.
-    File /r /x "*.pdb" /x "*.xml" "..\publish\*.*"
+    File /r /x "*.pdb" /x "*.xml" "..\dist\app\*.*"
 
     ; 0.4.1-beta installed these next to its exe and registered its OBS script;
     ; 1.0 keeps the icon and badges under Resources, so an upgrade would leave

@@ -24,13 +24,14 @@ jobs:
         run: choco install nsis --no-progress -y
 
       - name: Publish
-        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o publish
+        run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o dist/app
 
       - name: Build installer
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
-          makensis "/DAPP_VERSION=$version" installer/ChatGate-CSharp.nsi
+          $numeric = ($version -split "-")[0]
+          makensis "/DAPP_VERSION=$version" "/DAPP_VERSION4=$numeric.0" installer/ChatGate-CSharp.nsi
 
       # The updater fetches <installer URL>.sha256 and refuses the download
       # without it, so every release must publish the checksum next to the exe.

@@ -9,7 +9,7 @@ echo.
 echo [1/2] Publishing src\ChatGate with dotnet publish...
 echo.
 
-dotnet publish src\ChatGate\ChatGate.csproj -c Release -o publish
+dotnet publish src\ChatGate\ChatGate.csproj -c Release -o dist\app
 if errorlevel 1 (
     echo.
     echo ERROR: dotnet publish failed. See output above.
@@ -18,7 +18,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo Publish output: publish\
+echo Publish output: dist\app\
 
 :: ---- Step 2: build the installer with NSIS ----
 echo.
@@ -43,7 +43,7 @@ if "%NSIS_EXE%"=="" (
     echo Install NSIS from https://nsis.sourceforge.io, then run:
     echo   makensis installer\ChatGate-CSharp.nsi
     echo.
-    echo The published app is still available in publish\
+    echo The published app is still available in dist\app\
     pause
     exit /b 0
 )
@@ -61,7 +61,7 @@ if errorlevel 1 (
 echo.
 echo ================================================
 echo  Done!
-echo   Published app : publish\ChatGate.exe
+echo   Published app : dist\app\ChatGate.exe
 echo   Installer     : dist\ChatGate_Setup.exe
 echo ================================================
 pause

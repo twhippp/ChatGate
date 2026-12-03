@@ -11,6 +11,7 @@
     <ApplicationIcon>Resources\ChatGate.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>ChatGate</AssemblyName>
+    <Version>1.0.0</Version>
     <RootNamespace>ChatGate</RootNamespace>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>

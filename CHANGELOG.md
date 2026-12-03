@@ -21,13 +21,13 @@ ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The P
 - The Twitch emote cache is bounded
 - `CancellationTokenSource` is disposed only after Twitch, Kick and YouTube workers exit
 
-## v1.0 (ongoing)
+## v1.0 — legacy Python app
 
 ### New Features
 - **Kick.live Support**: New platform integration with Kick.live chat monitoring - green accent color
 - **TikTok Support**: New platform integration with TikTok live chat monitoring - black accent color
 - **Disconnect Button**: Quick way to stop streaming on any platform without closing the app
-- **Link Previews**: Automatically fetches and displays metadata (title, description) for URLs in chat messages
+- **Link Previews**: Automatically fetches and displays metadata (title, description) for URLs in chat messages (removed in the C# app)
 - **Moderator Message Removal**: Automatically removes messages from overlay when Twitch mods delete them in real-time
 - **Badges Support**: Local badge icons for moderator/VIP/subscriber
 - **Channel Points Redeems**:
