@@ -107,4 +107,6 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 - `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human
 - `PRIVACY.md`, `SECURITY.md`, `NOTICE.md` — data, vulnerability reporting and third-party notices
 
-The 1.0 licence is still to be chosen, so the repository has no `LICENSE` file yet.
+## Licence
+
+MIT — see `LICENSE`. The legacy 0.4.1-beta Python app is not covered by it (PyQt5 is GPLv3 or a paid commercial licence).
