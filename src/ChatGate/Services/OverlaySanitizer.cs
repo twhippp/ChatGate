@@ -423,7 +423,9 @@ internal static class OverlaySanitizer
 
         return host switch
         {
-            "static-cdn.jtvnw.net" => path.StartsWith("/emoticons/", StringComparison.OrdinalIgnoreCase),
+            "static-cdn.jtvnw.net" =>
+                path.StartsWith("/emoticons/", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/badges/", StringComparison.OrdinalIgnoreCase),
             "files.kick.com" => path.StartsWith("/emotes/", StringComparison.OrdinalIgnoreCase),
             "cdn.7tv.app" or "cdn.betterttv.net" or "cdn.frankerfacez.com" => true,
             _ => false

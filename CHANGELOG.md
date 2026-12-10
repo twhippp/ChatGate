@@ -12,12 +12,18 @@ ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The P
 - **Settings migration:** reads a legacy `settings.json` in either the snake_case or the camelCase shape, then keeps `chatgate.json`
 - **Verified updates:** prerelease-aware version comparison, and a SHA-256 check on the downloaded installer
 - **Single-message deletes:** a moderator's delete removes that one line, while a timeout or ban clears the user's lines
+- **Real Twitch badge images:** sub tiers, bits and prime come from the chat tags and Twitch's badge API, not from fixed role icons. The image list is cached for 12 hours. Local role PNGs and emoji remain as fallbacks
+- **Shared watch streaks:** a viewer's shared streak shows as a banner for everyone. A local per-viewer counter fills in when a viewer does not share
 
 ### Fixed
 - Link previews are removed (the code no longer fetched them)
 - TTS no longer reads sub, raid, bits or redeem banners
 - Combined chat speed reads live sources only, so a disconnected platform cannot hold the gate closed
 - The overlay names a hotkey that another app has taken instead of failing silently
+- The overlay no longer clears the whole chat at 500 lines; it drops the oldest lines and keeps the newest
+- A chat line can no longer stay invisible until the next message: the overlay checks each insert, rebuilds when the page was still loading, and asks WPF to draw the new frame
+- A shared streak with no typed message no longer shows the IRC line as its text
+- Twitch role badges now load from the shipped `[m].png` names instead of missing `mod.png` files
 - The Twitch emote cache is bounded
 - `CancellationTokenSource` is disposed only after Twitch, Kick and YouTube workers exit
 

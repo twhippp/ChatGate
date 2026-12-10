@@ -20,9 +20,15 @@
     <Compile Include="..\ChatGate\Services\MessageFilter.cs" Link="MessageFilter.cs" />
     <Compile Include="..\ChatGate\Services\SettingsService.cs" Link="SettingsService.cs" />
     <Compile Include="..\ChatGate\Services\OverlaySanitizer.cs" Link="OverlaySanitizer.cs" />
+    <Compile Include="..\ChatGate\Services\OverlayHistory.cs" Link="OverlayHistory.cs" />
     <Compile Include="..\ChatGate\Services\IChatSource.cs" Link="IChatSource.cs" />
     <Compile Include="..\ChatGate\Services\KickService.cs" Link="KickService.cs" />
     <Compile Include="..\ChatGate\Services\UpdateService.cs" Link="UpdateService.cs" />
+    <Compile Include="..\ChatGate\Services\WatchStreakService.cs" Link="WatchStreakService.cs" />
+    <Compile Include="..\ChatGate\Services\TwitchWatchStreak.cs" Link="TwitchWatchStreak.cs" />
+    <Compile Include="..\ChatGate\Services\BadgeAssets.cs" Link="BadgeAssets.cs" />
+    <Compile Include="..\ChatGate\Services\TwitchBadges.cs" Link="TwitchBadges.cs" />
+    <Compile Include="..\ChatGate\Services\TwitchBadgeService.cs" Link="TwitchBadgeService.cs" />
   </ItemGroup>
 
 </Project>

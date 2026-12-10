@@ -142,6 +142,10 @@ public class OverlayHost : IDisposable
             core.PermissionRequested += (_, args) =>
                 args.State = CoreWebView2PermissionState.Deny;
 
+            // A rebuild (the fallback below) only paints once the new document is
+            // loaded, which can be later than AddMessage's scroll timers.
+            core.NavigationCompleted += (_, _) => ScheduleScroll();
+
             MakeWebViewTransparent();
             _setHtml();
         }
@@ -178,24 +182,16 @@ public class OverlayHost : IDisposable
         string badgeDir = Path.Combine(baseDir, "Resources", "badges");
         if (!Directory.Exists(badgeDir)) return;
 
-        var tokenMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        foreach (char token in new[] { 'm', 'v', 's', 'k', 't' })
         {
-            ["m"] = "mod.png",
-            ["v"] = "vip.png",
-            ["s"] = "sub.png",
-            ["k"] = "kick.png",
-            ["t"] = "twitch.png"
-        };
-
-        foreach (var (token, file) in tokenMap)
-        {
-            string path = Path.Combine(badgeDir, file);
-            if (!File.Exists(path)) continue;
+            string? path = BadgeAssets.FindFile(badgeDir, token);
+            if (path == null) continue;
             try
             {
                 byte[] bytes = File.ReadAllBytes(path);
                 string b64 = Convert.ToBase64String(bytes);
-                BadgeCache[token] = b64;
+                BadgeCache[token.ToString()] = b64;
+                Log($"Badge {token} loaded from {Path.GetFileName(path)}");
             }
             catch
             {
@@ -272,12 +268,91 @@ public class OverlayHost : IDisposable
             _webView.CoreWebView2.NavigateToString(doc);
     }
 
-    private void AppendHtml(string html)
+    private async Task AppendHtmlAsync(string html)
     {
         if (_webView.CoreWebView2 == null) return;
 
+        // The script reports whether the line landed in the page. A page that is
+        // still loading has no #messages yet, and the insert would be lost: the
+        // line would stay in _entries and never appear until the next rebuild.
         string literal = JsonSerializer.Serialize(html);
-        string js = $"(function(){{var m=document.getElementById('messages');if(m)m.insertAdjacentHTML('beforeend',{literal});}})();";
+        string js = $"(function(){{var m=document.getElementById('messages');" +
+                    $"if(!m)return false;m.insertAdjacentHTML('beforeend',{literal});return true;}})();";
+        bool inserted = false;
+        try
+        {
+            string result = await _webView.CoreWebView2.ExecuteScriptAsync(js);
+            inserted = string.Equals(result, "true", StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            inserted = false;
+        }
+
+        if (!inserted)
+        {
+            // Replay every stored line; this also replaces a stale frame. The delay
+            // keeps a burst of messages from queueing one rebuild each.
+            QueueRebuild();
+            return;
+        }
+
+        NudgeRender();
+    }
+
+    private bool _rebuildQueued;
+
+    private void QueueRebuild()
+    {
+        if (_rebuildQueued) return;
+        _rebuildQueued = true;
+        _ = RebuildLater();
+    }
+
+    private async Task RebuildLater()
+    {
+        await Task.Delay(150);
+        _rebuildQueued = false;
+        _setHtml();
+    }
+
+    // WebView2CompositionControl can hold the previous frame until WPF renders
+    // again, so the last message of a quiet chat could stay invisible. Ask for a
+    // render now and once more after the new frame has arrived.
+    private void NudgeRender()
+    {
+        try
+        {
+            _webView.InvalidateVisual();
+            _window.InvalidateVisual();
+        }
+        catch { }
+        _ = DelayedNudge();
+    }
+
+    private async Task DelayedNudge()
+    {
+        await Task.Delay(80);
+        try
+        {
+            _webView.InvalidateVisual();
+            _window.InvalidateVisual();
+        }
+        catch { }
+    }
+
+    // Drop the oldest lines from the page with the stored list. The newest line
+    // must stay: clearing the log here is what hid the last message until the
+    // next one arrived.
+    private void TrimOldMessages()
+    {
+        int drop = OverlayHistory.Trim(_entries);
+        if (drop <= 0) return;
+
+        if (_webView.CoreWebView2 == null) return; // the page is rebuilt from _entries
+
+        string js = $"(function(){{var m=document.getElementById('messages');if(!m)return;" +
+                    $"for(var i=0;i<{drop};i++){{var f=m.firstElementChild;if(!f)break;m.removeChild(f);}}}})();";
         try
         {
             _webView.CoreWebView2.ExecuteScriptAsync(js);
@@ -291,21 +366,6 @@ public class OverlayHost : IDisposable
     private void ScrollToBottom()
     {
         if (_webView.CoreWebView2 == null) return;
-
-        if (_nextMsgId > 500)
-        {
-            _entries.Clear();
-            _nextMsgId = 0;
-            try
-            {
-                _webView.CoreWebView2.ExecuteScriptAsync("var m=document.getElementById('messages');if(m)m.innerHTML='';");
-            }
-            catch
-            {
-                _setHtml();
-            }
-            return;
-        }
 
         string js = "(function(){var m=document.getElementById('messages');if(m){m.scrollTop=m.scrollHeight;var l=m.lastElementChild;if(l)l.scrollIntoView();}})();";
         try
@@ -384,7 +444,8 @@ public class OverlayHost : IDisposable
         string timestamp = DateTime.Now.ToString("h:mm", CultureInfo.InvariantCulture);
         string wrapped = $"<div id=\"msg_{msgId}\" class=\"chat-line__message\"><span class=\"chat-line__timestamp\">{timestamp}</span>{html}</div>";
         _entries.Add(wrapped);
-        AppendHtml(wrapped);
+        _ = AppendHtmlAsync(wrapped);
+        TrimOldMessages();
         ScheduleScroll();
     }
 
@@ -410,7 +471,8 @@ public class OverlayHost : IDisposable
             "</div></div>";
 
         _entries.Add(banner);
-        AppendHtml(banner);
+        _ = AppendHtmlAsync(banner);
+        TrimOldMessages();
         ScheduleScroll();
     }
 

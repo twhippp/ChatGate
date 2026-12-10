@@ -41,6 +41,11 @@ public sealed partial class TwitchService : IChatSource, IDisposable
     private double _threshold;
 
     public bool SuppressRedeemHeuristics { get; set; }
+
+    // Maps a badge set and version (sub tier, bits, prime, roles) to the real
+    // Twitch CDN image. Set by MainWindow from TwitchBadgeService; when it returns
+    // null the local role icon shows, then the emoji.
+    public Func<string, string, string?>? BadgeUrl { get; set; }
     private Dictionary<string, string> _bypass;
     private FilterSettings _filters;
     private EventFlags _eventFlags;
@@ -61,6 +66,8 @@ public sealed partial class TwitchService : IChatSource, IDisposable
     public event Action<string>? StatusChanged;
     public event Action? Disconnected;
     public event Action<string, string, string>? RedeemReceived;
+    // A viewer shared a streak, so this value is broadcast to the whole chat.
+    public event Action<string, int>? WatchStreakShared;
     public event Action<string>? ModDelete;
     public event Action<string>? MessageDeleted;
     public event Action<int, int>? EmoteProgress;
@@ -484,7 +491,8 @@ public sealed partial class TwitchService : IChatSource, IDisposable
                         string id = tags.TryGetValue("id", out string messageId) && messageId.Length > 0
                             ? $"<span data-cg-msg='{messageId}' style='display:none'></span>"
                             : "";
-                        string html = id + $"{GetPlatformBadgeHtml("twitch")}{RoleBadgesHtml(roles)}" +
+                        string badgesHtml = BuildBadgesHtml(tags, roles);
+                        string html = id + $"{GetPlatformBadgeHtml("twitch")}{badgesHtml}" +
                                        $"<span style='color:{color}'><b>{user}</b></span>: {content}";
                         MessageReceived?.Invoke(html);
                     }
@@ -571,6 +579,23 @@ public sealed partial class TwitchService : IChatSource, IDisposable
         return realWords >= 4;
     }
 
+    // The badges tag is the full set Twitch shows, in order: sub tier, bits,
+    // prime, mod, ... Each one becomes the real image when its URL is known.
+    private string BuildBadgesHtml(Dictionary<string, string> tags, List<string> roles)
+    {
+        if (!tags.TryGetValue("badges", out string badgeTag) || string.IsNullOrWhiteSpace(badgeTag))
+            return RoleBadgesHtml(roles);
+
+        var parts = new List<string>();
+        foreach (var (set, version) in TwitchBadges.ParseTag(badgeTag))
+        {
+            string html = TwitchBadges.Html(set, version, BadgeUrl);
+            if (html.Length > 0) parts.Add(html);
+        }
+
+        return parts.Count > 0 ? string.Concat(parts) : RoleBadgesHtml(roles);
+    }
+
     private static string RoleBadgesHtml(List<string> roles)
     {
         var parts = new List<string>();
@@ -599,7 +624,11 @@ public sealed partial class TwitchService : IChatSource, IDisposable
                 content = m.Groups[1].Value.Trim();
             else
             {
-                int colon = rest.IndexOf(':');
+                // The message text follows the colon after the USERNOTICE command.
+                // The leading ":tmi.twitch.tv" colon is not a separator, and a notice
+                // without a message has no separator at all.
+                int noticeAt = rest.LastIndexOf("USERNOTICE", StringComparison.Ordinal);
+                int colon = noticeAt >= 0 ? rest.IndexOf(':', noticeAt) : -1;
                 if (colon >= 0) content = rest.Substring(colon + 1).Trim();
             }
 
@@ -656,10 +685,14 @@ public sealed partial class TwitchService : IChatSource, IDisposable
             return;
         }
 
-        if (msgId == "watch-streak" && _eventFlags.ShowWatchStreaks)
+        // A shared watch streak arrives as msg-id=viewermilestone with
+        // msg-param-category=watch-streak, not msg-id=watch-streak. This is the
+        // real streak, broadcast in chat; the local counter is only a fallback.
+        if (TwitchWatchStreak.TryParse(tags, content, out string streakUser, out int streakCount, out string streakMessage))
         {
-            tags.TryGetValue("msg-param-streak-months", out string streakMonths);
-            MessageReceived?.Invoke(FormatWatchStreak(user, int.TryParse(streakMonths, out var sm) ? sm : 0));
+            WatchStreakShared?.Invoke(streakUser, streakCount);
+            if (_eventFlags.ShowWatchStreaks)
+                MessageReceived?.Invoke(TwitchWatchStreak.Format(streakUser, streakCount, streakMessage));
             return;
         }
 
@@ -979,13 +1012,6 @@ public sealed partial class TwitchService : IChatSource, IDisposable
         return $"<span style='background-color:#00e5cb22; border-left:3px solid #00e5cb; padding:2px 6px;'>" +
                $"\U0001f44b <b style='color:#00e5cb'>First chat!</b> " +
                $"<b style='color:#00e5cb'>{HttpUtility.HtmlEncode(user)}</b>: {HttpUtility.HtmlEncode(msg)}</span>";
-    }
-
-    public static string FormatWatchStreak(string user, int months)
-    {
-        return $"<span style='background-color:#ff8c0022; border-left:3px solid #ff8c00; padding:2px 6px;'>" +
-               $"\U0001f525 <b style='color:#ff8c00'>{HttpUtility.HtmlEncode(user)}</b> has been watching for " +
-               $"<b style='color:#ff8c00'>{months} months</b> straight!</span>";
     }
 
     public static string GetPlatformBadgeHtml(string platform)

@@ -10,7 +10,7 @@ ChatGate is a Windows live-chat overlay for streamers. A transparent window sits
 | :--- | :--- | :--- |
 | **Twitch** | Stable | IRC over `SslStream`, anonymous. Channel-point redeems need a broadcaster authorization |
 | **YouTube** | Stable | Resolves `@handle/live` and polls the public live chat |
-| **Kick** | Broken | Kick replaced its Pusher transport with a token websocket (`wss://websockets.kick.com/viewer/v1/connect`), so the Kick tab only reports `KICK ERROR` until C15 in `RELEASE-PLAN.md` is done |
+| **Kick** | Not in 1.0 | Kick replaced its Pusher transport with a token websocket that a plain socket cannot join, and its official API delivers chat only through webhooks, which need a public URL. The Kick tab reports `KICK ERROR`; the browser transport is planned after 1.0 (C15 in `RELEASE-PLAN.md`) |
 | **TikTok** | Beta | Needs Python and the bundled `python/tiktok_chat.py`; the API is unreliable |
 
 The Twitch, Kick and YouTube integrations are unofficial: they read public chat, and those services can change or block them without notice.
@@ -33,7 +33,7 @@ Run `ChatGate.exe` from `src/ChatGate/bin/Release/net10.0-windows10.0.19041.0/wi
 dotnet publish src/ChatGate/ChatGate.csproj -c Release -o dist/app
 ```
 
-Tests cover the filter, the updater, settings migration, the overlay sanitizer and Kick's formatting:
+Tests cover the filter, the updater, settings migration, the overlay sanitizer and line limit, badge lookup, watch streaks and Kick's formatting:
 
 ```bash
 dotnet test src/ChatGate.Tests/ChatGate.Tests.csproj -c Release
@@ -48,9 +48,11 @@ CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-late
 - **Filtering:** user whitelist and blacklist, always-block words, high-volume block words, minimum words, question exceptions
 - **Role bypass:** Mod, VIP, Sub, YouTube member, Kick verified and TikTok follower each get Always / Normal / Never
 - **One overlay:** Twitch, Kick and YouTube share one overlay, each line tagged with its platform symbol (Twitch and YouTube connect today; Kick is C15)
+- **Real Twitch badges:** the badges from the chat tags (sub tier, bits, prime, mod, VIP) are shown as Twitch's own images, with local role PNGs and emoji only as fallbacks. Needs a linked Twitch account for the badge image list
 - **Platform badges:** SVG badges for Twitch, YouTube, Kick and TikTok, with local PNG fallbacks
 - **Emotes:** Twitch emote images from its CDN, cached and bounded
 - **Announcements and events:** subs, raids, bits, gifts, watch streaks and channel-point redeems as banners
+- **Shared watch streaks:** when a viewer shares their streak, the banner shows it to everyone; a small local counter marks streaks for viewers who do not share
 - **Moderator sync:** a deleted Twitch message or a timeout removes the matching line from the overlay
 - **TTS:** speaks only chat, skips event banners, has per-user nicknames and a TTS-only blacklist
 - **MPS readout:** the header shows messages per second and turns when the gate opens
@@ -72,6 +74,8 @@ BuildInstaller-CSharp.bat
 It publishes to `dist\app\` and writes the installer to `dist\ChatGate_Setup.exe`. The installer creates `dist` itself, so a clean checkout needs nothing else.
 
 `ChatGate_Setup.exe` installs into `%LOCALAPPDATA%\ChatGate`, kills a running copy when upgrading, creates Start-menu and desktop shortcuts, and keeps `%APPDATA%\ChatGate` on uninstall.
+
+The installer is not code-signed yet, so Windows SmartScreen may warn on first run. Compare the SHA-256 of `ChatGate_Setup.exe` with the release page before you run it.
 
 ## Connecting
 
@@ -101,3 +105,6 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 - `BuildInstaller-CSharp.bat` — publishes the app and builds that installer
 - `python/tiktok_chat.py` — the TikTok sidecar the C# app ships
 - `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human
+- `PRIVACY.md`, `SECURITY.md`, `NOTICE.md` — data, vulnerability reporting and third-party notices
+
+The 1.0 licence is still to be chosen, so the repository has no `LICENSE` file yet.
