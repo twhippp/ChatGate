@@ -31,7 +31,15 @@ jobs:
         run: |
           $version = "${{ github.ref_name }}".TrimStart("v")
           $numeric = ($version -split "-")[0]
-          makensis "/DAPP_VERSION=$version" "/DAPP_VERSION4=$numeric.0" installer/ChatGate-CSharp.nsi
+          $makensis = @(
+            "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
+            "$env:ProgramFiles\NSIS\makensis.exe",
+            "C:\ProgramData\chocolatey\bin\makensis.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $makensis) { $makensis = (Get-Command makensis -ErrorAction Stop).Source }
+          Write-Host "Using $makensis"
+          & $makensis "/DAPP_VERSION=$version" "/DAPP_VERSION4=$numeric.0" installer/ChatGate-CSharp.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed: $LASTEXITCODE" }
 
       # The updater fetches <installer URL>.sha256 and refuses the download
       # without it, so every release must publish the checksum next to the exe.

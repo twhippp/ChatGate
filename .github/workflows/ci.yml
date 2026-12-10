@@ -28,7 +28,19 @@ jobs:
         run: dotnet publish src/ChatGate/ChatGate.csproj -c Release -o dist/app
 
       - name: Build installer
-        run: makensis installer/ChatGate-CSharp.nsi
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          # The choco install does not always put makensis on PATH in this job.
+          $makensis = @(
+            "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
+            "$env:ProgramFiles\NSIS\makensis.exe",
+            "C:\ProgramData\chocolatey\bin\makensis.exe"
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $makensis) { $makensis = (Get-Command makensis -ErrorAction Stop).Source }
+          Write-Host "Using $makensis"
+          & $makensis /V2 installer/ChatGate-CSharp.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed: $LASTEXITCODE" }
 
       - name: Upload installer
         uses: actions/upload-artifact@v4
