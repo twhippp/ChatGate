@@ -13,7 +13,7 @@ ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The P
 - **Verified updates:** prerelease-aware version comparison, and a SHA-256 check on the downloaded installer
 - **Single-message deletes:** a moderator's delete removes that one line, while a timeout or ban clears the user's lines
 - **Real Twitch badge images:** sub tiers, bits and prime come from the chat tags and Twitch's badge API, not from fixed role icons. The image list is cached for 12 hours. Local role PNGs and emoji remain as fallbacks
-- **Shared watch streaks:** a viewer's shared streak shows as a banner for everyone. A local per-viewer counter fills in when a viewer does not share
+- **Shared watch streaks:** a viewer's shared streak shows as a banner for everyone. ChatGate uses only the number Twitch posts and keeps no count of its own
 
 ### Fixed
 - Link previews are removed (the code no longer fetched them)

@@ -52,7 +52,7 @@ CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-late
 - **Platform badges:** SVG badges for Twitch, YouTube, Kick and TikTok, with local PNG fallbacks
 - **Emotes:** Twitch emote images from its CDN, cached and bounded
 - **Announcements and events:** subs, raids, bits, gifts, watch streaks and channel-point redeems as banners
-- **Shared watch streaks:** when a viewer shares their streak, the banner shows it to everyone; a small local counter marks streaks for viewers who do not share
+- **Shared watch streaks:** when a viewer shares their streak, Twitch posts the number in chat and the banner shows it to everyone. ChatGate keeps no streak count of its own
 - **Moderator sync:** a deleted Twitch message or a timeout removes the matching line from the overlay
 - **TTS:** speaks only chat, skips event banners, has per-user nicknames and a TTS-only blacklist
 - **MPS readout:** the header shows messages per second and turns when the gate opens

@@ -26,7 +26,6 @@ public partial class MainWindow : Window
     private readonly OverlayHost _overlay;
     private readonly TTSService _tts;
     private readonly PythonBridge _python;
-    private readonly WatchStreakService _streaks;
     private readonly TwitchBadgeService _badges = new();
 
     private TwitchService? _twitch;
@@ -103,7 +102,6 @@ public partial class MainWindow : Window
         _tts = new TTSService();
         _python = new PythonBridge();
         _twitchAuth = new TwitchAuthService(TwitchConfig.ClientId);
-        _streaks = new WatchStreakService();
 
         _python.MessageReceived += OnMessageReceived;
         _python.StatsUpdated += UpdateStats;
@@ -255,7 +253,6 @@ public partial class MainWindow : Window
         }
 
         _trayIcon.Dispose();
-        _streaks.EndStream(_lastTwitchChannel);
         StopAllThreads();
         _overlay.Dispose();
         _tts.Dispose();
@@ -410,23 +407,6 @@ public partial class MainWindow : Window
 
     // ═══════════════ CENTRAL MESSAGE HANDLER (ALL PLATFORMS) ═══════════════
 
-    // Twitch chat only: an anonymous connection gets no watch-streak notice, so the
-    // app counts the streams each viewer chats in and marks the running total.
-    private void OnTwitchMessage(string html)
-    {
-        string line = html;
-        if (_settings.ShowWatchStreaks &&
-            !string.IsNullOrEmpty(_lastTwitchChannel) &&
-            WatchStreakService.TryGetChatUser(html, out string user))
-        {
-            int streak = _streaks.RecordAttendance(_lastTwitchChannel, user);
-            line = WatchStreakService.DecorateChatLine(html, streak);
-        }
-
-        // TTS reads the untouched line, so the streak marker is never spoken.
-        ShowMessage(line, html);
-    }
-
     private void OnMessageReceived(string html) => ShowMessage(html, null);
 
     private void ShowMessage(string html, string? speechSource)
@@ -492,7 +472,7 @@ public partial class MainWindow : Window
             _twitch?.Stop();
             if (_twitch != null)
             {
-                _twitch.MessageReceived -= OnTwitchMessage;
+                _twitch.MessageReceived -= OnMessageReceived;
                 _twitch.StatsUpdated -= (_, f) => { };
             }
 
@@ -504,19 +484,15 @@ public partial class MainWindow : Window
             _twitch.SuppressRedeemHeuristics = _twitchEventSub != null;
             _twitch.BadgeUrl = _badges.GetUrl;
 
-            _twitch.MessageReceived += OnTwitchMessage;
+            _twitch.MessageReceived += OnMessageReceived;
             _twitch.StatsUpdated += (mps, f) => UpdateStats("twitch", mps, f);
             _twitch.StatusChanged += s => Dispatcher.BeginInvoke(() => TwitchStatusLabel.Text = s.ToUpper());
             _twitch.Disconnected += () => Dispatcher.BeginInvoke(OnIrcDisconnected);
             _twitch.ModDelete += user => Dispatcher.BeginInvoke(() => _overlay.RemoveMessageByUser(user));
             _twitch.MessageDeleted += id => Dispatcher.BeginInvoke(() => _overlay.RemoveMessage(id));
             _twitch.RedeemReceived += (u, r, c) => Dispatcher.BeginInvoke(() => _overlay.AddRedeem(u, r, c));
-            // A shared streak is broadcast to everyone, so it overrides the local count.
-            _twitch.WatchStreakShared += (u, s) => _streaks.SyncSharedStreak(_lastTwitchChannel, u, s);
             _twitch.EmoteProgress += (cur, total) => Dispatcher.BeginInvoke(() => OnEmoteProgress(cur, total));
 
-            // One broadcast: a reconnect inside the streak gap keeps the number.
-            _streaks.BeginStream(_lastTwitchChannel);
             _twitch.Start();
             TwitchDisconnectBtn.IsEnabled = true;
             Log("LaunchIrc: DONE");
@@ -527,7 +503,6 @@ public partial class MainWindow : Window
     private async void TwitchDisconnectBtn_Click(object sender, RoutedEventArgs e)
     {
         await StopRedeemsAsync();
-        _streaks.EndStream(_lastTwitchChannel);
         _twitch?.Stop();
         _twitch?.Dispose();
         _twitch = null;

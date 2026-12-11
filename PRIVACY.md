@@ -11,7 +11,6 @@ Everything the app saves is in `%APPDATA%\ChatGate`:
 | `chatgate.json` | Your settings: channel names, filters, bypass rules, appearance, TTS lists |
 | `twitch-token.bin` | The Twitch refresh token, encrypted with Windows DPAPI. Created only when you link Twitch for redeems or badges |
 | `twitch-badges.json` | Badge image addresses from Twitch (no chat) |
-| `watch-streaks.json` | Viewer names and their streak counts for the channel |
 | `twitch_emotes\` | Cached Twitch emote images |
 | `debug.log` | A diagnostic log, rotated at 5 MB. Chat messages are not written to it |
 

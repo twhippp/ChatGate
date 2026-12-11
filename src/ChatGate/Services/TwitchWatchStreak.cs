@@ -12,8 +12,8 @@ namespace ChatGate.Services;
 //
 // msg-param-value is the number of consecutive streams watched. The old parser
 // looked for msg-id=watch-streak, which Twitch does not send, so the shared
-// streak never reached the overlay. The local counter in WatchStreakService is
-// only the fallback for viewers who do not share.
+// streak never reached the overlay. ChatGate shows only this shared number and
+// keeps no counter of its own.
 public static class TwitchWatchStreak
 {
     public static bool TryParse(
@@ -52,8 +52,7 @@ public static class TwitchWatchStreak
         return true;
     }
 
-    // Same banner shape as the other Twitch events. "shared" separates this
-    // broadcast streak from the local fallback marker next to a name.
+    // Same banner shape as the other Twitch events.
     public static string Format(string user, int streak, string? message = "")
     {
         string html =

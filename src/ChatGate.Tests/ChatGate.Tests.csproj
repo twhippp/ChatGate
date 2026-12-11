@@ -24,7 +24,6 @@
     <Compile Include="..\ChatGate\Services\IChatSource.cs" Link="IChatSource.cs" />
     <Compile Include="..\ChatGate\Services\KickService.cs" Link="KickService.cs" />
     <Compile Include="..\ChatGate\Services\UpdateService.cs" Link="UpdateService.cs" />
-    <Compile Include="..\ChatGate\Services\WatchStreakService.cs" Link="WatchStreakService.cs" />
     <Compile Include="..\ChatGate\Services\TwitchWatchStreak.cs" Link="TwitchWatchStreak.cs" />
     <Compile Include="..\ChatGate\Services\BadgeAssets.cs" Link="BadgeAssets.cs" />
     <Compile Include="..\ChatGate\Services\TwitchBadges.cs" Link="TwitchBadges.cs" />

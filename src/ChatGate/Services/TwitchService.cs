@@ -66,8 +66,6 @@ public sealed partial class TwitchService : IChatSource, IDisposable
     public event Action<string>? StatusChanged;
     public event Action? Disconnected;
     public event Action<string, string, string>? RedeemReceived;
-    // A viewer shared a streak, so this value is broadcast to the whole chat.
-    public event Action<string, int>? WatchStreakShared;
     public event Action<string>? ModDelete;
     public event Action<string>? MessageDeleted;
     public event Action<int, int>? EmoteProgress;
@@ -687,10 +685,9 @@ public sealed partial class TwitchService : IChatSource, IDisposable
 
         // A shared watch streak arrives as msg-id=viewermilestone with
         // msg-param-category=watch-streak, not msg-id=watch-streak. This is the
-        // real streak, broadcast in chat; the local counter is only a fallback.
+        // only streak the app shows: the number Twitch posts.
         if (TwitchWatchStreak.TryParse(tags, content, out string streakUser, out int streakCount, out string streakMessage))
         {
-            WatchStreakShared?.Invoke(streakUser, streakCount);
             if (_eventFlags.ShowWatchStreaks)
                 MessageReceived?.Invoke(TwitchWatchStreak.Format(streakUser, streakCount, streakMessage));
             return;
