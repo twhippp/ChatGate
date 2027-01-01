@@ -74,6 +74,8 @@ public partial class MainWindow : Window
         ["twitch"] = false, ["youtube"] = false, ["kick"] = false, ["tiktok"] = false
     };
     private readonly DispatcherTimer _mpsFlushTimer = new();
+    // One shared speed window for Twitch, Kick and YouTube when Combined MPS is on.
+    private readonly RateMeter _sharedRate = new();
     private readonly TrayIconService _trayIcon = new();
 
     // Bubble list state
@@ -400,9 +402,9 @@ public partial class MainWindow : Window
     private void ApplyLiveSettings()
     {
         var filters = _settings.ToFilterSettings();
-        _twitch?.UpdateSettings(_settings.Mps, BuildTwitchBypass(), filters, BuildTwitchEvents());
-        _kick?.UpdateSettings(_settings.Mps, _settings.BypassKickVerified, filters);
-        _yt?.UpdateSettings(_settings.Mps, _settings.BypassYtMember, filters);
+        _twitch?.UpdateSettings(_settings.Mps, BuildTwitchBypass(), filters, BuildTwitchEvents(), _settings.CombinedMps);
+        _kick?.UpdateSettings(_settings.Mps, _settings.BypassKickVerified, filters, _settings.CombinedMps);
+        _yt?.UpdateSettings(_settings.Mps, _settings.BypassYtMember, filters, _settings.CombinedMps);
     }
 
     // ═══════════════ CENTRAL MESSAGE HANDLER (ALL PLATFORMS) ═══════════════
@@ -480,7 +482,7 @@ public partial class MainWindow : Window
             var events = BuildTwitchEvents();
             var bypass = BuildTwitchBypass();
 
-            _twitch = new TwitchService(_lastTwitchChannel, _settings.Mps, bypass, filters, events);
+            _twitch = new TwitchService(_lastTwitchChannel, _settings.Mps, bypass, filters, events, _sharedRate, _settings.CombinedMps);
             _twitch.SuppressRedeemHeuristics = _twitchEventSub != null;
             _twitch.BadgeUrl = _badges.GetUrl;
 
@@ -879,7 +881,7 @@ public partial class MainWindow : Window
     {
         _yt?.Stop();
         var filters = _settings.ToFilterSettings();
-        _yt = new YouTubeService(_lastYtHandle, _settings.Mps, _settings.BypassYtMember, filters);
+        _yt = new YouTubeService(_lastYtHandle, _settings.Mps, _settings.BypassYtMember, filters, _sharedRate, _settings.CombinedMps);
         _yt.MessageReceived += OnMessageReceived;
         _yt.StatsUpdated += (mps, filtering) => UpdateStats("youtube", mps, filtering);
         _yt.StatusChanged += s => Dispatcher.BeginInvoke(() => YoutubeStatusLabel.Text = s.ToUpper());
@@ -934,7 +936,7 @@ public partial class MainWindow : Window
         }
 
         var filters = _settings.ToFilterSettings();
-        _kick = new KickService(_lastKickChannel, _settings.Mps, _settings.BypassKickVerified, filters);
+        _kick = new KickService(_lastKickChannel, _settings.Mps, _settings.BypassKickVerified, filters, _sharedRate, _settings.CombinedMps);
         _kick.MessageReceived += OnMessageReceived;
         _kick.StatsUpdated += (mps, f) => UpdateStats("kick", mps, f);
         _kick.StatusChanged += s => Dispatcher.BeginInvoke(() => KickStatusLabel.Text = s.ToUpper());
@@ -1115,6 +1117,8 @@ public partial class MainWindow : Window
                         "kick" => KickStatusLabel,
                         _ => YoutubeStatusLabel,
                     };
+                    // Keep "Connecting...", "Loading emotes..." and error text visible.
+                    if (!label.Text.StartsWith("CONNECTED", StringComparison.OrdinalIgnoreCase)) continue;
                     label.Text = statusText;
                     label.Foreground = gateBrush;
                 }
@@ -1148,6 +1152,8 @@ public partial class MainWindow : Window
     private void UpdatePlatformStatus(string platform, TextBlock label, bool isActive, double threshold)
     {
         if (!isActive) return;
+        // Only replace a connected label; leave connecting, reconnect and error text alone.
+        if (!label.Text.StartsWith("CONNECTED", StringComparison.OrdinalIgnoreCase)) return;
         double mps = _pendingMps.GetValueOrDefault(platform, 0);
         bool filtering = mps >= threshold;
         string color = filtering ? "#ff4444" : "#44cc44";

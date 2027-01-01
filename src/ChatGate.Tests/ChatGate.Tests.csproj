@@ -22,6 +22,10 @@
     <Compile Include="..\ChatGate\Services\OverlaySanitizer.cs" Link="OverlaySanitizer.cs" />
     <Compile Include="..\ChatGate\Services\OverlayHistory.cs" Link="OverlayHistory.cs" />
     <Compile Include="..\ChatGate\Services\IChatSource.cs" Link="IChatSource.cs" />
+    <Compile Include="..\ChatGate\Services\RateMeter.cs" Link="RateMeter.cs" />
+    <Compile Include="..\ChatGate\Services\TwitchService.cs" Link="TwitchService.cs" />
+    <Compile Include="..\ChatGate\Services\TwitchLog.cs" Link="TwitchLog.cs" />
+    <Compile Include="..\ChatGate\Services\YouTubeService.cs" Link="YouTubeService.cs" />
     <Compile Include="..\ChatGate\Services\KickService.cs" Link="KickService.cs" />
     <Compile Include="..\ChatGate\Services\UpdateService.cs" Link="UpdateService.cs" />
     <Compile Include="..\ChatGate\Services\TwitchWatchStreak.cs" Link="TwitchWatchStreak.cs" />

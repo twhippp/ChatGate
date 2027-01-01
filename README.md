@@ -44,7 +44,7 @@ CI (`.github/workflows/ci.yml`) runs that build and those tests on `windows-late
 ## Features
 
 - **Transparent overlay:** a `WebView2CompositionControl` page with no background, so game pixels show through and only the chat panel is painted
-- **Smart filter gate:** `MessageFilter` opens only when chat speed crosses your messages-per-second threshold
+- **Smart filter gate:** when chat speed reaches your messages-per-second limit, the gate closes and hides short low-value messages; questions, longer messages and bypassed roles still pass. Below the limit all normal messages pass. Combined MPS measures Twitch, Kick and YouTube together on one shared speed
 - **Filtering:** user whitelist and blacklist, always-block words, high-volume block words, minimum words, question exceptions
 - **Role bypass:** Mod, VIP, Sub, YouTube member, Kick verified and TikTok follower each get Always / Normal / Never
 - **One overlay:** Twitch, Kick and YouTube share one overlay, each line tagged with its platform symbol (Twitch and YouTube connect today; Kick is C15)

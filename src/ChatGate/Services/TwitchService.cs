@@ -39,6 +39,8 @@ public sealed partial class TwitchService : IChatSource, IDisposable
 
     private readonly string _channel;
     private double _threshold;
+    private readonly RateMeter _sharedRate;
+    private bool _combined;
 
     public bool SuppressRedeemHeuristics { get; set; }
 
@@ -177,23 +179,26 @@ public sealed partial class TwitchService : IChatSource, IDisposable
     private static readonly Regex WordPattern = WordRegex();
 
     public TwitchService(string channel, double threshold, Dictionary<string, string> bypass,
-        FilterSettings filters, EventFlags eventFlags)
+        FilterSettings filters, EventFlags eventFlags, RateMeter sharedRate, bool combined)
     {
         _channel = $"#{channel.ToLowerInvariant().Trim().TrimStart('#')}";
         _threshold = threshold;
         _bypass = bypass;
         _filters = filters;
         _eventFlags = eventFlags;
+        _sharedRate = sharedRate;
+        _combined = combined;
     }
 
     /// <summary>Applies live setting changes without reconnecting (C12).</summary>
     public void UpdateSettings(double threshold, Dictionary<string, string> bypass,
-        FilterSettings filters, EventFlags eventFlags)
+        FilterSettings filters, EventFlags eventFlags, bool combined)
     {
         _threshold = threshold;
         _bypass = bypass;
         _filters = filters;
         _eventFlags = eventFlags;
+        _combined = combined;
     }
 
     public void Start()
@@ -235,10 +240,17 @@ public sealed partial class TwitchService : IChatSource, IDisposable
             catch { break; }
 
             var now = DateTime.UtcNow;
-            PruneOld(now);
-            double mps = _msgTimes.Count / 5.0;
+            double mps = CurrentMps(now);
             StatsUpdated?.Invoke(mps, mps >= _threshold);
         }
+    }
+
+    // Combined mode filters every platform on one shared window, so the gate label
+    // and the filter use the same speed. Separate mode keeps the platform's own rate.
+    internal double CurrentMps(DateTime now)
+    {
+        PruneOld(now);
+        return _combined ? _sharedRate.Mps(now) : _msgTimes.Count / 5.0;
     }
 
     private void PruneOld(DateTime now)
@@ -249,9 +261,10 @@ public sealed partial class TwitchService : IChatSource, IDisposable
 
     private void RecordMessage()
     {
-        _msgTimes.Enqueue(DateTime.UtcNow);
-        PruneOld(DateTime.UtcNow);
-        double mps = _msgTimes.Count / 5.0;
+        var now = DateTime.UtcNow;
+        _msgTimes.Enqueue(now);
+        _sharedRate.Record(now);
+        double mps = CurrentMps(now);
         StatsUpdated?.Invoke(mps, mps >= _threshold);
     }
 
@@ -475,7 +488,7 @@ public sealed partial class TwitchService : IChatSource, IDisposable
                         continue;
                     }
 
-                    double currentMps = _msgTimes.Count / 5.0;
+                    double currentMps = CurrentMps(DateTime.UtcNow);
                     if (ShouldShow(user, content, roles, currentMps))
                     {
                         string color;
@@ -526,7 +539,7 @@ public sealed partial class TwitchService : IChatSource, IDisposable
         catch { }
     }
 
-    private bool ShouldShow(string user, string msg, List<string> roles, double mps)
+    internal bool ShouldShow(string user, string msg, List<string> roles, double mps)
     {
         // Snapshot the live settings so one message is not filtered by a half-applied change.
         FilterSettings filters = _filters;

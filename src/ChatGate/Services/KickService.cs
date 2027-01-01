@@ -26,6 +26,8 @@ public sealed class KickService : IChatSource, IDisposable
     private double _threshold;
     private string _bypassMember;
     private FilterSettings _filters;
+    private readonly RateMeter _sharedRate;
+    private bool _combined;
 
     public bool IsRunning { get; private set; }
 
@@ -39,12 +41,15 @@ public sealed class KickService : IChatSource, IDisposable
     private Thread? _tickThread;
     private Thread? _runThread;
 
-    public KickService(string channel, double threshold, string bypassMember, FilterSettings filters)
+    public KickService(string channel, double threshold, string bypassMember, FilterSettings filters,
+        RateMeter sharedRate, bool combined)
     {
         _channel = channel.Trim().ToLowerInvariant();
         _threshold = threshold;
         _bypassMember = bypassMember;
         _filters = filters;
+        _sharedRate = sharedRate;
+        _combined = combined;
 
         _http = new HttpClient();
         _http.DefaultRequestHeaders.Add("User-Agent", UserAgent);
@@ -53,11 +58,12 @@ public sealed class KickService : IChatSource, IDisposable
     }
 
     /// <summary>Applies live setting changes without reconnecting (C12).</summary>
-    public void UpdateSettings(double threshold, string bypassMember, FilterSettings filters)
+    public void UpdateSettings(double threshold, string bypassMember, FilterSettings filters, bool combined)
     {
         _threshold = threshold;
         _bypassMember = bypassMember;
         _filters = filters;
+        _combined = combined;
     }
 
     public void Start()
@@ -84,13 +90,18 @@ public sealed class KickService : IChatSource, IDisposable
             try { Thread.Sleep(1000); }
             catch (ThreadInterruptedException) { break; }
 
-            var now = DateTime.UtcNow;
-            while (_msgTimes.TryPeek(out var oldest) && (now - oldest).TotalSeconds > ChatRateWindow)
-                _msgTimes.TryDequeue(out _);
-
-            double mps = _msgTimes.Count / ChatRateWindow;
+            double mps = CurrentMps(DateTime.UtcNow);
             StatsUpdated?.Invoke(mps, mps >= _threshold);
         }
+    }
+
+    // Combined mode filters every platform on one shared window; separate mode uses this source.
+    internal double CurrentMps(DateTime now)
+    {
+        while (_msgTimes.TryPeek(out var oldest) && (now - oldest).TotalSeconds > ChatRateWindow)
+            _msgTimes.TryDequeue(out _);
+
+        return _combined ? _sharedRate.Mps(now) : _msgTimes.Count / ChatRateWindow;
     }
 
     private void Run()
@@ -308,8 +319,10 @@ public sealed class KickService : IChatSource, IDisposable
 
             if (string.IsNullOrEmpty(content)) return;
 
-            _msgTimes.Enqueue(DateTime.UtcNow);
-            double mps = _msgTimes.Count / ChatRateWindow;
+            var now = DateTime.UtcNow;
+            _msgTimes.Enqueue(now);
+            _sharedRate.Record(now);
+            double mps = CurrentMps(now);
 
             if (!ShouldShow(user, content, isVerified, mps)) return;
 
@@ -329,7 +342,7 @@ public sealed class KickService : IChatSource, IDisposable
         }
     }
 
-    private bool ShouldShow(string user, string msg, bool isVerified, double mps)
+    internal bool ShouldShow(string user, string msg, bool isVerified, double mps)
     {
         // Snapshot the live settings so one message is not filtered by a half-applied change.
         var f = _filters;

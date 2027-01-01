@@ -18,7 +18,9 @@ ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The P
 ### Fixed
 - Link previews are removed (the code no longer fetched them)
 - TTS no longer reads sub, raid, bits or redeem banners
-- Combined chat speed reads live sources only, so a disconnected platform cannot hold the gate closed
+- Combined MPS filters every live platform on one shared speed window, so the gate label and the filter always agree; a disconnected platform cannot hold the gate closed
+- A YouTube member set to Never stays hidden while the gate is closed, the same as on Twitch and Kick
+- The gate header no longer replaces "Connecting...", "Loading emotes..." or reconnect text with a gate label
 - The overlay names a hotkey that another app has taken instead of failing silently
 - The overlay no longer clears the whole chat at 500 lines; it drops the oldest lines and keeps the newest
 - A chat line can no longer stay invisible until the next message: the overlay checks each insert, rebuilds when the page was still loading, and asks WPF to draw the new frame

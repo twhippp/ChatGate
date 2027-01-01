@@ -21,6 +21,8 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
     private double _threshold;
     private string _bypassMember;
     private FilterSettings _filters;
+    private readonly RateMeter _sharedRate;
+    private bool _combined;
 
     private readonly HttpClient _http = new();
     private readonly ConcurrentQueue<DateTime> _msgTimes = new();
@@ -36,23 +38,27 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
     public event Action<string>? StatusChanged;
     public event Action? Disconnected;
 
-    public YouTubeService(string handle, double threshold, string bypassMember, FilterSettings filters)
+    public YouTubeService(string handle, double threshold, string bypassMember, FilterSettings filters,
+        RateMeter sharedRate, bool combined)
     {
         _handle = handle.Trim();
         _threshold = threshold;
         _bypassMember = bypassMember;
         _filters = filters;
+        _sharedRate = sharedRate;
+        _combined = combined;
 
         _http.DefaultRequestHeaders.Add("User-Agent", UserAgent);
         _http.DefaultRequestHeaders.Add("Accept-Language", "en-US,en;q=0.9");
     }
 
     /// <summary>Applies live setting changes without reconnecting (C12).</summary>
-    public void UpdateSettings(double threshold, string bypassMember, FilterSettings filters)
+    public void UpdateSettings(double threshold, string bypassMember, FilterSettings filters, bool combined)
     {
         _threshold = threshold;
         _bypassMember = bypassMember;
         _filters = filters;
+        _combined = combined;
     }
 
     public void Start()
@@ -79,10 +85,16 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
             try { Thread.Sleep(1000); }
             catch (ThreadInterruptedException) { break; }
 
-            PruneOld(DateTime.UtcNow);
-            double mps = _msgTimes.Count / ChatRateWindow;
+            double mps = CurrentMps(DateTime.UtcNow);
             StatsUpdated?.Invoke(mps, mps >= _threshold);
         }
+    }
+
+    // Combined mode filters every platform on one shared window; separate mode uses this source.
+    internal double CurrentMps(DateTime now)
+    {
+        PruneOld(now);
+        return _combined ? _sharedRate.Mps(now) : _msgTimes.Count / ChatRateWindow;
     }
 
     private void Run()
@@ -208,9 +220,10 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
         bool isMember = renderer.TryGetProperty("authorBadges", out var badges) &&
                         badges.ValueKind == JsonValueKind.Array && badges.GetArrayLength() > 0;
 
-        _msgTimes.Enqueue(DateTime.UtcNow);
-        PruneOld(DateTime.UtcNow);
-        double mps = _msgTimes.Count / ChatRateWindow;
+        var now = DateTime.UtcNow;
+        _msgTimes.Enqueue(now);
+        _sharedRate.Record(now);
+        double mps = CurrentMps(now);
 
         if (!ShouldShow(user, text, isMember, mps)) return;
 
@@ -248,7 +261,7 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
             _msgTimes.TryDequeue(out _);
     }
 
-    private bool ShouldShow(string user, string msg, bool isMember, double mps)
+    internal bool ShouldShow(string user, string msg, bool isMember, double mps)
     {
         // Snapshot the live settings so one message is not filtered by a half-applied change.
         FilterSettings filters = _filters;
@@ -258,15 +271,17 @@ public sealed partial class YouTubeService : IChatSource, IDisposable
         MessageFilter.Decision decision = MessageFilter.CheckUserAndWords(user, msg, filters, isFiltering);
         if (decision != MessageFilter.Decision.None) return decision == MessageFilter.Decision.Show;
 
-        if (isFiltering && MessageFilter.AllowsQuestionOrLength(msg, filters)) return true;
-
+        // A member set to Never stays hidden even when the message is a question,
+        // the way Twitch and Kick already decide it.
         if (isMember)
         {
             if (bypassMember == "Always") return true;
             if (bypassMember == "Never") return false;
         }
 
-        return !isFiltering;
+        if (!isFiltering) return true;
+
+        return MessageFilter.AllowsQuestionOrLength(msg, filters);
     }
 
     private async Task<string?> ResolveVideoId(string input)
