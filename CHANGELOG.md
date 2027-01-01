@@ -2,7 +2,7 @@
 
 ## v1.0 — the C# app
 
-ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The Python app stays in the repository for current users and keeps its own `settings.json`.
+ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The old Python app is no longer in `main`; it stays available at the `0.4.1-beta` tag and release.
 
 ### New
 - **Native Twitch and YouTube:** no Python for those two. Kick's client is written, but its old Pusher transport is rejected by Kick (C15), so the Kick tab reports `KICK ERROR`

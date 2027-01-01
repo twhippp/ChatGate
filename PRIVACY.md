@@ -31,7 +31,3 @@ The Twitch token is sent only to Twitch, in the `Authorization` header. It is ne
 ## Speech and images
 
 Text-to-speech uses the Windows `System.Speech` engine on your PC. The overlay page has no internet access beyond the emote and badge images listed above.
-
-## Legacy Python app
-
-The 0.4.1-beta Python app is separate. It keeps its own `settings.json` and has its own network use. It is not part of the C# app.

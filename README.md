@@ -87,7 +87,7 @@ The installer is not code-signed yet, so Windows SmartScreen may warn on first r
 
 ## Settings
 
-Settings live in `%APPDATA%\ChatGate\chatgate.json`. On first launch the app also reads a legacy `settings.json` — snake_case from the 0.4.1-beta Python app or camelCase from an earlier C# build — migrates it, and leaves that file untouched so the legacy app keeps working.
+Settings live in `%APPDATA%\ChatGate\chatgate.json`. On first launch the app also reads a legacy `settings.json` — snake_case from the 0.4.1-beta Python app or camelCase from an earlier C# build — migrates it, and leaves that file untouched so 0.4.1-beta keeps working.
 
 ## Updates
 
@@ -95,19 +95,19 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 
 ## The 0.4.1-beta Python app
 
-`main.py` and its `twitch.py`, `kick.py`, `youtube.py`, `tiktok.py` and `overlay.py` are the 0.4.1-beta Python app and stay in the repository for current users. The C# app in `src/ChatGate` is the 1.0 line; `ChatGate.nsi` still builds the Python installer. The C# app copies only `python/tiktok_chat.py` and builds it a private Python runtime with TikTokLive.
+The 0.4.1-beta Python app is no longer in `main`. It stays available at the `0.4.1-beta` tag and release for current users. The C# app in `src/ChatGate` is the 1.0 line; it keeps only `python/tiktok_chat.py` and builds it a private Python runtime with TikTokLive.
 
 ## Repository layout
 
 - `src/ChatGate` — the C# app (`App.xaml`, `MainWindow.xaml`, `OverlayHost.cs`, the platform services, `SettingsService`, `UpdateService`)
 - `src/ChatGate.Tests` — tests for the pure services; it compiles those sources directly instead of referencing the WPF project
 - `installer/ChatGate-CSharp.nsi` — the installer for the C# app
-- `BuildInstaller-CSharp.bat` — publishes the app and builds that installer
-- `python/tiktok_chat.py` — the TikTok sidecar the C# app ships
+- `BuildInstaller-CSharp.bat` — publishes the app, builds the TikTok runtime and builds that installer
+- `python/tiktok_chat.py` — the TikTok sidecar, the only Python file the C# app ships
 - `build-tiktok-runtime.ps1` — builds the private Python + TikTokLive runtime that the installer ships for TikTok
 - `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human
 - `PRIVACY.md`, `SECURITY.md`, `NOTICE.md` — data, vulnerability reporting and third-party notices
 
 ## Licence
 
-MIT — see `LICENSE`. The legacy 0.4.1-beta Python app is not covered by it (PyQt5 is GPLv3 or a paid commercial licence).
+MIT — see `LICENSE`. The 0.4.1-beta Python app, kept at its own tag and release, is not covered by it (PyQt5 is GPLv3 or a paid commercial licence).

@@ -56,4 +56,4 @@ Twitch badge and emote images are loaded from Twitch's own CDN at run time and a
 
 ## Legacy Python app
 
-`main.py`, `twitch.py`, `kick.py`, `youtube.py`, `tiktok.py` and `overlay.py` are the 0.4.1-beta Python app. They use PyQt5, which is GPLv3 or a paid commercial licence. They are not part of the C# 1.0 app and are not covered by its licence.
+The 0.4.1-beta Python app is kept at the `0.4.1-beta` tag and release. It uses PyQt5, which is GPLv3 or a paid commercial licence, and is not covered by the 1.0 licence.
