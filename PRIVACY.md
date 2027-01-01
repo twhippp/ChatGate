@@ -23,6 +23,7 @@ The app connects only to the services you use:
 - **Twitch:** `irc.chat.twitch.tv` on port 6697 for chat, `api.twitch.tv` and `id.twitch.tv` for redeems and badge addresses, `eventsub.wss.twitch.tv` for redeems, and `static-cdn.jtvnw.net` for emotes and badges.
 - **YouTube:** YouTube pages and its live-chat endpoint for the channel you enter.
 - **Kick:** `kick.com` and its websocket hosts, for the channel you enter.
+- **TikTok:** TikTok live-chat endpoints, used by the bundled sidecar for the handle you enter.
 - **GitHub:** `api.github.com` to check for updates, and the release download when you accept an update.
 
 The Twitch token is sent only to Twitch, in the `Authorization` header. It is never logged and never sent anywhere else.

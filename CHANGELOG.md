@@ -5,7 +5,8 @@
 ChatGate 1.0 is a Windows C#/WPF app instead of the Python 0.4.1-beta app. The Python app stays in the repository for current users and keeps its own `settings.json`.
 
 ### New
-- **Native Twitch and YouTube:** no Python for those two; TikTok keeps a sidecar and is labelled beta. Kick's client is written, but its old Pusher transport is rejected by Kick (C15), so the Kick tab reports `KICK ERROR`
+- **Native Twitch and YouTube:** no Python for those two. Kick's client is written, but its old Pusher transport is rejected by Kick (C15), so the Kick tab reports `KICK ERROR`
+- **TikTok with no Python install:** the installer carries a private Python 3.14 runtime and TikTokLive 6.6.5 under `Python\` (about 39 MB unpacked), and the bridge runs that runtime before any system Python. TikTok stays beta because its API is unreliable
 - **Composition overlay:** a transparent `WebView2CompositionControl` page, with an allowlist sanitizer between chat and the overlay
 - **Single instance and per-monitor DPI:** a second launch explains itself, and the overlay follows each monitor's real scale
 - **C# installer:** `installer/ChatGate-CSharp.nsi`, upgrading over a 0.4.1-beta install and checking the WebView2 runtime

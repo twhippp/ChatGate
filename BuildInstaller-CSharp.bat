@@ -6,7 +6,7 @@ echo ================================================
 
 :: ---- Step 1: publish the self-contained app ----
 echo.
-echo [1/2] Publishing src\ChatGate with dotnet publish...
+echo [1/3] Publishing src\ChatGate with dotnet publish...
 echo.
 
 dotnet publish src\ChatGate\ChatGate.csproj -c Release -o dist\app
@@ -20,9 +20,22 @@ if errorlevel 1 (
 echo.
 echo Publish output: dist\app\
 
-:: ---- Step 2: build the installer with NSIS ----
+:: ---- Step 2: build the private Python runtime for TikTok ----
 echo.
-echo [2/2] Building installer with NSIS...
+echo [2/3] Building the private TikTok Python runtime...
+echo.
+
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build-tiktok-runtime.ps1"
+if errorlevel 1 (
+    echo.
+    echo ERROR: TikTok runtime build failed. See output above.
+    pause
+    exit /b 1
+)
+
+:: ---- Step 3: build the installer with NSIS ----
+echo.
+echo [3/3] Building installer with NSIS...
 echo.
 
 set "NSIS_EXE="

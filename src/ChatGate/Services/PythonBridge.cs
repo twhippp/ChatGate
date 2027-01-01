@@ -34,8 +34,12 @@ public class PythonBridge : IDisposable
     {
         StopProcess(platform);
 
-        string pythonExe = FindPython();
         string scriptPath = Path.Combine(AppContext.BaseDirectory, "Python", scriptName);
+
+        // 1.0 ships a private Python runtime with TikTokLive in Python\ next to the exe.
+        // A dev run from bin\Release has no runtime and still falls back to a system Python.
+        string runtimeExe = Path.Combine(AppContext.BaseDirectory, "Python", "python.exe");
+        string pythonExe = File.Exists(runtimeExe) ? runtimeExe : FindPython();
 
         var startInfo = new ProcessStartInfo
         {

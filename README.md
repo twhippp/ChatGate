@@ -11,7 +11,7 @@ ChatGate is a Windows live-chat overlay for streamers. A transparent window sits
 | **Twitch** | Stable | IRC over `SslStream`, anonymous. Channel-point redeems need a broadcaster authorization |
 | **YouTube** | Stable | Resolves `@handle/live` and polls the public live chat |
 | **Kick** | Not in 1.0 | Kick replaced its Pusher transport with a token websocket that a plain socket cannot join, and its official API delivers chat only through webhooks, which need a public URL. The Kick tab reports `KICK ERROR`; the browser transport is planned after 1.0 (C15 in `RELEASE-PLAN.md`) |
-| **TikTok** | Beta | Needs Python and the bundled `python/tiktok_chat.py`; the API is unreliable |
+| **TikTok** | Beta | Runs on a private Python runtime with TikTokLive that the installer includes, so no system Python is needed. The API is unreliable |
 
 The Twitch, Kick and YouTube integrations are unofficial: they read public chat, and those services can change or block them without notice.
 
@@ -71,7 +71,7 @@ Build and package in one step:
 BuildInstaller-CSharp.bat
 ```
 
-It publishes to `dist\app\` and writes the installer to `dist\ChatGate_Setup.exe`. The installer creates `dist` itself, so a clean checkout needs nothing else.
+It publishes to `dist\app\`, builds the private TikTok Python runtime into `dist\app\Python\`, and writes the installer to `dist\ChatGate_Setup.exe`. The installer creates `dist` itself, so a clean checkout needs nothing else.
 
 `ChatGate_Setup.exe` installs into `%LOCALAPPDATA%\ChatGate`, kills a running copy when upgrading, creates Start-menu and desktop shortcuts, and keeps `%APPDATA%\ChatGate` on uninstall.
 
@@ -82,7 +82,7 @@ The installer is not code-signed yet, so Windows SmartScreen may warn on first r
 - **Twitch:** enter a channel name on the Twitch tab and click **Connect**. No login.
 - **YouTube:** enter `@handle`, a full stream URL, or a video ID.
 - **Kick:** enter a channel name.
-- **TikTok:** enter `@handle` (needs Python installed).
+- **TikTok:** enter `@handle`. The installer includes the private Python runtime with TikTokLive that the sidecar needs.
 - Several platforms can be connected at once; **Disconnect** stops one without closing the app.
 
 ## Settings
@@ -95,7 +95,7 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 
 ## The 0.4.1-beta Python app
 
-`main.py` and its `twitch.py`, `kick.py`, `youtube.py`, `tiktok.py` and `overlay.py` are the 0.4.1-beta Python app and stay in the repository for current users. The C# app in `src/ChatGate` is the 1.0 line; `ChatGate.nsi` still builds the Python installer. The C# app copies only `python/tiktok_chat.py` next to its exe.
+`main.py` and its `twitch.py`, `kick.py`, `youtube.py`, `tiktok.py` and `overlay.py` are the 0.4.1-beta Python app and stay in the repository for current users. The C# app in `src/ChatGate` is the 1.0 line; `ChatGate.nsi` still builds the Python installer. The C# app copies only `python/tiktok_chat.py` and builds it a private Python runtime with TikTokLive.
 
 ## Repository layout
 
@@ -104,6 +104,7 @@ The app asks GitHub for the latest release and installs it when it is newer, pre
 - `installer/ChatGate-CSharp.nsi` — the installer for the C# app
 - `BuildInstaller-CSharp.bat` — publishes the app and builds that installer
 - `python/tiktok_chat.py` — the TikTok sidecar the C# app ships
+- `build-tiktok-runtime.ps1` — builds the private Python + TikTokLive runtime that the installer ships for TikTok
 - `RELEASE-PLAN.md` — the 1.0 plan: what is done, what was verified, and what still needs a human
 - `PRIVACY.md`, `SECURITY.md`, `NOTICE.md` — data, vulnerability reporting and third-party notices
 

@@ -82,8 +82,9 @@ FunctionEnd
 Section "ChatGate" SecMain
     SetOutPath "$INSTDIR"
     ; A publish folder, not a build folder: the exe is self-contained and the
-    ; Python folder holds only TikTok now that YouTube is native. Symbols and XML
-    ; docs are build output, not something an install needs.
+    ; Python folder holds the private TikTok runtime (Python, TikTokLive and
+    ; tiktok_chat.py) built by build-tiktok-runtime.ps1. Symbols and XML docs
+    ; are build output, not something an install needs.
     File /r /x "*.pdb" /x "*.xml" "..\dist\app\*.*"
 
     ; 0.4.1-beta installed these next to its exe and registered its OBS script;
